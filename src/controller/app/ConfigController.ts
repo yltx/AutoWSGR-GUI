@@ -369,8 +369,6 @@ export class ConfigController {
         this.gateway?.getBackendStartupMode() ?? 'managed',
       backendRepoPath: this.gateway?.getBackendRepoPath() ?? '',
       ocrGpuMode: this.gateway?.getOcrGpuMode() ?? 'auto',
-      ocrMirror: cfg.ocr.mirror,
-      enhancedShipOcr: cfg.ocr.enhanced_ship_ocr,
       ocrConfidence: cfg.ocr.ship_name_match_confidence,
       shipNameAliasesText: formatStringMap(
         cfg.ocr.ship_name_aliases,
@@ -378,7 +376,6 @@ export class ConfigController {
       shipNameCorrectionsText: formatStringMap(
         cfg.ocr.ship_name_corrections,
       ),
-      cudaPath: this.gateway?.getCudaPath() ?? '',
       saveBackendScreenshots:
         this.gateway?.getSaveBackendScreenshots() ?? false,
       pythonPath: this.gateway?.getPythonPath() ?? '',
@@ -457,7 +454,6 @@ export class ConfigController {
         backendStartupMode: collected.backendStartupMode,
         backendRepoPath: collected.backendRepoPath || null,
         ocrGpuMode: collected.ocrGpuMode,
-        cudaPath: collected.cudaPath || null,
         saveBackendScreenshots: collected.saveBackendScreenshots,
         pythonPath: collected.pythonPath || null,
         windowPreferences: {
@@ -568,11 +564,7 @@ export class ConfigController {
       account: { game_app: collected.gameApp },
       ocr: {
         ...model.current.ocr,
-        // 旧版后端仍读取 ocr.gpu；仅显式 CUDA 模式映射为 true，
-        // auto/cpu 均由权威加速模式决定并兼容写为 false。
-        gpu: collected.ocrGpuMode === 'cuda',
-        mirror: collected.ocrMirror,
-        enhanced_ship_ocr: collected.enhancedShipOcr,
+        // GUI 用独立设置控制舰卡加速，保留用户在命令行使用的 ocr.gpu。
         ship_name_match_confidence: collected.ocrConfidence,
         ship_name_aliases: shipNameAliases,
         ship_name_corrections: shipNameCorrections,

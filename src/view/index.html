@@ -1460,21 +1460,9 @@
                 </div>
               </div>
               <div class="config-setting-row">
-                <div class="config-setting-copy"><strong>素材策略</strong><span>限制每批素材数量，或明确设为不限制；自动强化与本页只读预览都会使用这里保存的策略。</span></div>
+                <div class="config-setting-copy"><strong>素材策略</strong><span>自动强化与本页只读预览共用素材策略。未选舰种表示不限舰种。升级后请按中文名称核对大巡、导战和防战。</span></div>
                 <div class="config-setting-control config-setting-control-stack">
-                  <select id="cfg-intensify-material-types" class="input intensify-material-types" multiple size="5">
-                    <option value="AP">补给 AP</option><option value="AV">装母 AV</option>
-                    <option value="CV">航母 CV</option><option value="BB">战列 BB</option>
-                    <option value="BBG">导战 BBG</option><option value="BBV">航战 BBV</option>
-                    <option value="BC">战巡 BC</option><option value="BG">大巡 BG</option>
-                    <option value="BM">重炮 BM</option><option value="CA">重巡 CA</option>
-                    <option value="CAV">航巡 CAV</option><option value="CG">防巡 CG</option>
-                    <option value="CL">轻巡 CL</option><option value="CLT">雷巡 CLT</option>
-                    <option value="CVL">轻母 CVL</option><option value="DD">驱逐 DD</option>
-                    <option value="ASDG">导驱 ASDG</option><option value="AADG">防驱 AADG</option>
-                    <option value="KP">导巡 KP</option><option value="SC">炮潜 SC</option>
-                    <option value="SS">潜艇 SS</option><option value="SSG">导潜 SSG</option>
-                  </select>
+                  <select id="cfg-intensify-material-types" class="input intensify-material-types" multiple size="5"></select>
                   <label>单批素材上限 <input type="number" id="cfg-intensify-max-materials" class="input config-inline-number" min="1" step="1" value="4"></label>
                   <label class="config-switch">
                     <input type="checkbox" id="cfg-intensify-unlimited-materials">
@@ -1699,32 +1687,7 @@
                       <span>卸下装备</span>
                     </label>
                   </div>
-                  <div class="config-chip-list" id="cfg-destroy-ship-types">
-                    <label><input type="checkbox" value="航母">航母</label>
-                    <label><input type="checkbox" value="轻母">轻母</label>
-                    <label><input type="checkbox" value="装母">装母</label>
-                    <label><input type="checkbox" value="战列">战列</label>
-                    <label><input type="checkbox" value="航战">航战</label>
-                    <label><input type="checkbox" value="战巡">战巡</label>
-                    <label><input type="checkbox" value="重巡">重巡</label>
-                    <label><input type="checkbox" value="航巡">航巡</label>
-                    <label><input type="checkbox" value="雷巡">雷巡</label>
-                    <label><input type="checkbox" value="轻巡">轻巡</label>
-                    <label><input type="checkbox" value="重炮">重炮</label>
-                    <label><input type="checkbox" value="驱逐">驱逐</label>
-                    <label><input type="checkbox" value="导潜">导潜</label>
-                    <label><input type="checkbox" value="潜艇">潜艇</label>
-                    <label><input type="checkbox" value="炮潜">炮潜</label>
-                    <label><input type="checkbox" value="补给">补给</label>
-                    <label><input type="checkbox" value="导驱">导驱</label>
-                    <label><input type="checkbox" value="防驱">防驱</label>
-                    <label><input type="checkbox" value="导巡">导巡</label>
-                    <label><input type="checkbox" value="防巡">防巡</label>
-                    <label><input type="checkbox" value="大巡">大巡</label>
-                    <label><input type="checkbox" value="导战">导战</label>
-                    <label><input type="checkbox" value="防战">防战</label>
-                    <label><input type="checkbox" value="其他">其他</label>
-                  </div>
+                  <div class="config-chip-list" id="cfg-destroy-ship-types"></div>
                   <p id="cfg-destroy-ship-hint" class="config-hint"></p>
                 </div>
               </div>
@@ -1748,58 +1711,25 @@
             <div class="config-setting-list">
               <div class="config-setting-row">
                 <div class="config-setting-copy">
-                  <strong>模型下载源</strong>
-                  <span>首次下载 EasyOCR 模型时使用的镜像来源。</span>
+                  <strong>通用文字与舰名识别</strong>
+                  <span>FastOCR 使用后端内置的 PP-OCRv6-small 模型，无需另行下载。</span>
                 </div>
-                <div class="config-setting-control">
-                  <select id="cfg-ocr-mirror" class="input">
-                    <option value="modelscope">ModelScope</option>
-                    <option value="origin">EasyOCR 原始地址</option>
-                    <option value="github">GitHub</option>
-                    <option value="tencent">腾讯云</option>
-                  </select>
-                </div>
+                <div class="config-setting-control">CPU</div>
               </div>
               <div class="config-setting-row">
                 <div class="config-setting-copy">
-                  <strong>识别加速</strong>
-                  <span>统一控制 EasyOCR 与 WSG-NCC：自动模式分别检测 CUDA 与 WebGPU，CPU 模式关闭两者的 GPU 加速。</span>
+                  <strong>WSG-NCC 舰卡识别</strong>
+                  <span>自动模式优先使用 WebGPU，初始化失败时回退到 CPU。仅影响舰卡识别，保存并重启后端后生效。</span>
                 </div>
-                <div class="config-setting-control">
-                  <select id="cfg-ocr-gpu-mode" class="input">
-                    <option value="auto">自动检测可用 GPU（推荐）</option>
-                    <option value="cuda">强制 EasyOCR 使用 CUDA</option>
-                    <option value="cpu">全部强制使用 CPU</option>
+                <div class="config-setting-control config-setting-control-stack">
+                  <select id="cfg-ocr-gpu-mode" class="input" aria-label="WSG-NCC 舰卡识别加速">
+                    <option value="auto">自动（优先 WebGPU）</option>
+                    <option value="cpu">仅使用 CPU</option>
                   </select>
-                </div>
-              </div>
-              <div class="config-setting-row">
-                <div class="config-setting-copy">
-                  <strong>CUDA 路径</strong>
-                  <span>为 EasyOCR 指定 CUDA Toolkit 或 PyTorch CUDA Runtime 目录，留空时使用系统环境；不影响 WSG-NCC 的 WebGPU 检测。</span>
-                </div>
-                <div class="config-setting-control">
-                  <div class="input-row config-cuda-path-row">
-                    <div class="config-cuda-input-wrap">
-                      <input type="text" id="cfg-cuda-path" class="input" placeholder="Toolkit 根目录，或 ...\torch\lib">
-                      <span id="cfg-cuda-status" class="adb-status adb-status-unknown">系统环境</span>
-                    </div>
-                    <button class="btn btn-small" id="btn-browse-cuda">选择</button>
-                    <button class="btn btn-small" id="btn-validate-cuda">检测</button>
+                  <div class="input-row">
+                    <span id="cfg-webgpu-status" class="adb-status adb-status-unknown" role="status">未检测</span>
+                    <button class="btn btn-small" id="btn-check-webgpu" type="button">检测 WebGPU</button>
                   </div>
-                </div>
-              </div>
-              <div class="config-setting-row">
-                <div class="config-setting-copy">
-                  <strong>舰名文字识别（FastOCR，CPU-only）</strong>
-                  <span>独立的 CPU-only 舰名文字 OCR 路径，不受识别加速设置影响，也不参与 WSG-NCC 舰船卡身份识别。</span>
-                </div>
-                <div class="config-setting-control">
-                  <label class="config-switch">
-                    <input type="checkbox" id="cfg-enhanced-ship-ocr">
-                    <span class="config-switch-track" aria-hidden="true"></span>
-                    <span>启用 CPU FastOCR</span>
-                  </label>
                 </div>
               </div>
               <div class="config-setting-row">

@@ -15,6 +15,25 @@ npm start
 `npm start` 会完整构建后启动 Electron。项目没有 HMR，源码修改后需要重新构建
 并启动。
 
+### 后端联测
+
+使用与发行清单相同的 AutoWSGR 提交。以下命令假设已签出对应仓库，且当前位于 GUI 根目录。
+测试使用仓库内的截图、敌舰舰种字模和 GUI 舰卡资源，无需设备或账号。
+
+```powershell
+$backend = Get-Content build/backend-distribution.json -Raw | ConvertFrom-Json
+$env:AUTOWSGR_REPO = (Resolve-Path ../AutoWSGR).Path
+if ((git -C $env:AUTOWSGR_REPO rev-parse HEAD) -ne $backend.commit) { throw '请检查后端提交' }
+uv sync --project $env:AUTOWSGR_REPO --locked --extra dev
+$env:AUTOWSGR_PYTHON = Join-Path $env:AUTOWSGR_REPO '.venv/Scripts/python.exe'
+$requirements = @($backend.runtimeRequirements)
+uv pip install --python $env:AUTOWSGR_PYTHON @requirements
+uv pip check --python $env:AUTOWSGR_PYTHON
+npm run build
+node scripts/tests/test-backend-runtime.js
+npm run test:api-contract
+```
+
 ## 开发源与生成物
 
 | 开发源 | 生成物 |
@@ -61,7 +80,7 @@ include。`--check` 只检查生成文件是否过期。
 | `npm run dist` | 准备 Python/ADB 并生成稳定版 NSIS 安装包 |
 | `npm run prepare-python` | 下载便携 Python |
 | `npm run prepare-adb` | 下载 ADB |
-| `npm run check:fleet-types` | 校验 22 舰种快照 |
+| `npm run check:fleet-types` | 校验 AutoWSGR 导出的舰种快照 |
 | `npm run check:maps` | 校验地图资源同步 |
 
 ## 测试布局
@@ -100,7 +119,7 @@ scripts/tests/
 | `npm run test:main-ipc` | preload、IPC 通道和同步/异步契约 |
 | `npm run test:migrations` | userData、旧方案、任务组和真实语料 |
 | `npm run test:api-contract` | GUI 与 AutoWSGR API/舰种契约 |
-| `npm run test:python-environment` | managed/external、CUDA 和环境一致性 |
+| `npm run test:python-environment` | managed/external、WebGPU 和环境一致性 |
 | `npm run test:backend-distribution` | 打包后端来源和更新策略 |
 | `npm run test:release-package` | 安装包运行时和资源 |
 | `npm run test:event-resources` | 活动资源和地图加载 |
@@ -120,24 +139,34 @@ npm ci
 npm run test:build
 node scripts/tests/test-scheduler-domain.mjs
 node scripts/tests/test-migrations.js
+npx --no-install electron scripts/tests/test-settings-persistence.js
+node scripts/tests/test-backend-distribution.js
 ```
 
-`test:build` 已完成构建，后两个步骤直接运行编译产物测试，避免重复构建。
+`test:build` 已完成构建，后续步骤直接使用编译产物。后端分发测试需要 Windows PowerShell 5.1。
 
-### Linux 后端舰种契约
+### Linux 后端识别与舰种契约
 
 ```text
 Checkout GUI + AutoWSGR
 Node 22 + Python 3.12 + uv
 npm ci
-uv sync --project AutoWSGR --no-dev
+uv sync --project AutoWSGR --locked --extra dev
+按发行清单安装 runtimeRequirements 并执行 uv pip check
 npm run build
 node scripts/tests/test-main-services.js
+node scripts/tests/test-main-ipc.js
+node scripts/tests/test-python-environment.js
+node scripts/tests/test-backend-runtime.js
 npm run check:fleet-types
+npm run test:ship-library-updater
+node scripts/sync-map-resources.js --backend AutoWSGR --check
 node scripts/tests/test-api-contract.js
 ```
 
-通过 `AUTOWSGR_REPO` 和 `AUTOWSGR_PYTHON` 指向候选 AutoWSGR 仓库。
+PR 检查与打包共用 `build/backend-distribution.json` 固定的 OpenWSGR/AutoWSGR 提交。
+本地设 `AUTOWSGR_REPO` 为后端仓库根目录，`AUTOWSGR_PYTHON` 为该仓库的虚拟环境解释器。
+舰种变更时先运行 `npm run sync:fleet-types`，然后核对快照、资料库和地图。
 
 ## 发布
 

@@ -96,8 +96,7 @@
         "from": "tools/ship_library",
         "to": "tools/ship_library",
         "filter": [
-          "update_ship_library.py",
-          "native_fleet_types.py"
+          "update_ship_library.py"
         ]
       }
     ],
@@ -108,7 +107,11 @@
         "filter": [
           "**/*",
           "!site-packages",
-          "!site-packages/**"
+          "!site-packages/**",
+          "!site-packages.new-*",
+          "!site-packages.new-*/**",
+          "!site-packages.previous-*",
+          "!site-packages.previous-*/**"
         ]
       },
       {

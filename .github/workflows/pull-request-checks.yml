@@ -39,6 +39,12 @@ jobs:
       - name: Test migration compatibility
         run: node scripts/tests/test-migrations.js
 
+      - name: Test settings persistence
+        run: npx --no-install electron scripts/tests/test-settings-persistence.js
+
+      - name: Test pinned backend distribution on Windows
+        run: node scripts/tests/test-backend-distribution.js
+
   backend-fleet-contract:
     name: Backend fleet contract
     runs-on: ubuntu-latest
@@ -48,12 +54,19 @@ jobs:
       - name: Checkout GUI
         uses: actions/checkout@v4
 
-      - name: Checkout AutoWSGR
+      - name: Read the pinned backend revision
+        id: backend
+        run: |
+          commit=$(jq -er 'select(.repository == "OpenWSGR/AutoWSGR") | .commit | select(test("^[0-9a-f]{40}$"))' build/backend-distribution.json)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the same AutoWSGR revision as the release
         uses: actions/checkout@v4
         with:
-          repository: ShiinaKuroko/AutoWSGR
-          ref: ShiinaKuroko
+          repository: OpenWSGR/AutoWSGR
+          ref: ${{ steps.backend.outputs.commit }}
           path: AutoWSGR
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -75,18 +88,39 @@ jobs:
         run: npm ci
 
       - name: Install AutoWSGR dependencies
-        run: uv sync --project AutoWSGR --no-dev
+        run: |
+          uv sync --project AutoWSGR --locked --extra dev
+          mapfile -t requirements < <(jq -r '.runtimeRequirements[]' build/backend-distribution.json)
+          uv pip install --python AutoWSGR/.venv/bin/python "${requirements[@]}"
+          uv pip check --python AutoWSGR/.venv/bin/python
 
       - name: Build GUI
         run: npm run build
 
-      - name: Test candidate-only GUI services
-        run: node scripts/tests/test-main-services.js
+      - name: Test GUI startup, settings IPC and managed Python
+        run: |
+          node scripts/tests/test-main-services.js
+          node scripts/tests/test-main-ipc.js
+          node scripts/tests/test-python-environment.js
+
+      - name: Test real backend startup and offline recognition
+        env:
+          AUTOWSGR_REPO: ${{ github.workspace }}/AutoWSGR
+          AUTOWSGR_PYTHON: ${{ github.workspace }}/AutoWSGR/.venv/bin/python
+        run: node scripts/tests/test-backend-runtime.js
 
       - name: Check fleet type snapshot
         env:
+          AUTOWSGR_REPO: ${{ github.workspace }}/AutoWSGR
           AUTOWSGR_PYTHON: ${{ github.workspace }}/AutoWSGR/.venv/bin/python
         run: npm run check:fleet-types
+
+      - name: Check ship library and maps against AutoWSGR
+        env:
+          AUTOWSGR_PYTHON: ${{ github.workspace }}/AutoWSGR/.venv/bin/python
+        run: |
+          npm run test:ship-library-updater
+          node scripts/sync-map-resources.js --backend AutoWSGR --check
 
       - name: Test GUI to AutoWSGR fleet contract
         env:

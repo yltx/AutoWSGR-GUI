@@ -17,6 +17,11 @@ import {
 import {
   normalizeDecisiveAutomationSource,
 } from '../../shared/decisiveAutomation.js';
+import {
+  DESTROY_FILTER_LABELS,
+  SHIP_TYPE_FILTER_ORDER,
+  TYPE_LABELS,
+} from '../../shared/fleetShipTypes.js';
 import { DAILY_CAMPAIGN_TIMES } from '../../shared/campaign.js';
 import {
   ConfigAutomationView,
@@ -39,13 +44,12 @@ export interface ConfigViewActions {
   onBrowseEmulator(): void;
   onBrowsePython(): void;
   onBrowseBackendRepo(): void;
-  onBrowseCuda(): void;
   onBrowseLogRoot(): void;
   onBrowsePlanRoot(): void;
   onAddNormalFightTask(): void;
   onLoadLootPlans(): void;
   onCheckBackend(): void;
-  onValidateCuda(): void;
+  onCheckWebGpu(): void;
   onValidatePython(): void;
   onCheckUpdates(): void;
   onUpdateShipLibrary(): void;
@@ -117,13 +121,10 @@ export class ConfigView {
   private backendStartupMode = element<HTMLInputElement>('cfg-use-external-backend');
   private backendRepoPath = element<HTMLInputElement>('cfg-backend-repo-path');
   private ocrGpuMode = element<HTMLSelectElement>('cfg-ocr-gpu-mode');
-  private ocrMirror = element<HTMLSelectElement>('cfg-ocr-mirror');
-  private enhancedShipOcr = element<HTMLInputElement>('cfg-enhanced-ship-ocr');
   private ocrConfidence = element<HTMLInputElement>('cfg-ocr-confidence');
   private ocrConfidenceRange = element<HTMLInputElement>('cfg-ocr-confidence-range');
   private shipNameAliases = element<HTMLTextAreaElement>('cfg-ship-name-aliases');
   private shipNameCorrections = element<HTMLTextAreaElement>('cfg-ship-name-corrections');
-  private cudaPath = element<HTMLInputElement>('cfg-cuda-path');
   private saveBackendScreenshots = element<HTMLInputElement>('cfg-save-backend-screenshots');
   private debugAdvancedWrap = document.getElementById('cfg-debug-advanced');
   private backendRepoWrap = document.getElementById('cfg-backend-repo-wrap');
@@ -166,14 +167,6 @@ export class ConfigView {
     this.updateMode.addEventListener('change', () => this.updateUpdateButtons());
     this.backendStartupMode.addEventListener('change', () => this.updateBackendRepoVisibility());
     this.destroyShipWorkMode.addEventListener('change', () => this.updateDestroyShipRuleUi());
-    this.cudaPath.addEventListener('input', () => {
-      const hasPath = this.cudaPath.value.trim().length > 0;
-      this.setCudaStatus(
-        hasPath ? '待检测' : '系统环境',
-        'unknown',
-        hasPath ? 'CUDA 路径已修改，请点击检测' : 'CUDA 路径留空，将检测当前系统环境',
-      );
-    });
     this.bindNumberRange(this.delayMinRange, this.delayMin);
     this.bindNumberRange(this.delayMaxRange, this.delayMax);
     this.bindNumberRange(this.ocrConfidenceRange, this.ocrConfidence);
@@ -212,13 +205,12 @@ export class ConfigView {
     bindClick('btn-browse-emu', actions.onBrowseEmulator);
     bindClick('btn-browse-python', actions.onBrowsePython);
     bindClick('btn-browse-backend-repo', actions.onBrowseBackendRepo);
-    bindClick('btn-browse-cuda', actions.onBrowseCuda);
     bindClick('btn-browse-log-root', actions.onBrowseLogRoot);
     bindClick('btn-browse-plan-root', actions.onBrowsePlanRoot);
     bindClick('btn-add-normal-fight-task', actions.onAddNormalFightTask);
     bindClick('btn-load-loot-plans', actions.onLoadLootPlans);
     bindClick('btn-check-backend', actions.onCheckBackend);
-    bindClick('btn-validate-cuda', actions.onValidateCuda);
+    bindClick('btn-check-webgpu', actions.onCheckWebGpu);
     bindClick('btn-validate-python', actions.onValidatePython);
     bindClick('btn-check-updates', actions.onCheckUpdates);
     bindClick('btn-update-ship-library', actions.onUpdateShipLibrary);
@@ -268,11 +260,7 @@ export class ConfigView {
       && this.automationView.hasLootPlans();
     this.lootStopCount.value = String(vo.lootStopCount);
     this.intensifyTargetShip.value = vo.intensifyTargetShip ?? '';
-    for (const option of Array.from(this.intensifyMaterialTypes.options)) {
-      option.selected = (vo.intensifyMaterialShipTypes ?? []).includes(
-        option.value,
-      );
-    }
+    this.renderMaterialTypes(vo.intensifyMaterialShipTypes ?? []);
     this.intensifyUnlimitedMaterials.checked = vo.intensifyMaxMaterials === null;
     this.intensifyReuseTargetBaseline.checked = Boolean(
       vo.intensifyReuseTargetInventoryBaseline,
@@ -294,17 +282,10 @@ export class ConfigView {
     this.backendStartupMode.checked = vo.backendStartupMode === 'external';
     this.backendRepoPath.value = vo.backendRepoPath;
     this.ocrGpuMode.value = vo.ocrGpuMode;
-    this.ocrMirror.value = vo.ocrMirror;
-    this.enhancedShipOcr.checked = vo.enhancedShipOcr;
     this.setRangeValue(this.ocrConfidenceRange, this.ocrConfidence, vo.ocrConfidence);
     this.shipNameAliases.value = vo.shipNameAliasesText;
     this.shipNameCorrections.value = vo.shipNameCorrectionsText;
-    this.cudaPath.value = vo.cudaPath;
-    this.setCudaStatus(
-      vo.cudaPath ? '待检测' : '系统环境',
-      'unknown',
-      vo.cudaPath ? '已配置 CUDA 路径，请点击检测' : 'CUDA 路径留空，将检测当前系统环境',
-    );
+    this.setWebGpuStatus('未检测', 'unknown');
     this.saveBackendScreenshots.checked = vo.saveBackendScreenshots;
     this.pythonPath.value = vo.pythonPath;
     this.defaultWindowWidth.value = String(vo.defaultWindowWidth);
@@ -318,11 +299,7 @@ export class ConfigView {
     this.destroyShipWorkMode.value = String(vo.destroyShipWorkMode);
     this.removeEquipmentMode.checked = vo.removeEquipmentMode;
     this.planRoot.value = vo.planRoot;
-    for (const checkbox of Array.from(
-      this.destroyShipTypes.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
-    )) {
-      checkbox.checked = vo.destroyShipTypes.includes(checkbox.value);
-    }
+    this.renderDestroyShipTypes(vo.destroyShipTypes);
     this.updateDestroyShipRuleUi();
 
     this.updateDebugAdvancedVisibility();
@@ -340,6 +317,30 @@ export class ConfigView {
     const selectedLootPlan = this.automationView.selectedLootPlan();
     if (this.autoLoot.checked && !selectedLootPlan) {
       throw new Error('启用自动胖次前必须先加载并选择出征计划');
+    }
+    const intensifyMaterialShipTypes = Array.from(
+      this.intensifyMaterialTypes.selectedOptions,
+      option => option.value,
+    );
+    const unknown = intensifyMaterialShipTypes.filter(
+      code => !SHIP_TYPE_FILTER_ORDER.includes(code.toLowerCase()),
+    );
+    if (unknown.length) {
+      throw new Error(`请取消无效的强化素材舰种并重新选择：${unknown.join('、')}`);
+    }
+    const destroyShipWorkMode = Math.trunc(this.clamp(this.destroyShipWorkMode.value, 0, 2, 0));
+    const destroyShipTypes = Array.from(
+      this.destroyShipTypes.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked'),
+      checkbox => checkbox.value,
+    );
+    if (destroyShipWorkMode !== 0) {
+      const invalid = destroyShipTypes.filter(label => !DESTROY_FILTER_LABELS.includes(label));
+      if (invalid.length) {
+        throw new Error(`请取消无效的解装舰种并重新选择：${invalid.join('、')}`);
+      }
+      if (!destroyShipTypes.length) {
+        throw new Error('请至少勾选一个解装或保留舰种，空列表会导致全部解装');
+      }
     }
     return {
       emulatorType: this.emuType.value,
@@ -368,10 +369,7 @@ export class ConfigView {
       lootPlans: this.automationView.getLootPlans(),
       lootStopCount: Math.trunc(this.clamp(this.lootStopCount.value, 1, 50, 50)),
       intensifyTargetShip: this.intensifyTargetShip.value.trim(),
-      intensifyMaterialShipTypes: Array.from(
-        this.intensifyMaterialTypes.selectedOptions,
-        option => option.value,
-      ),
+      intensifyMaterialShipTypes,
       intensifyMaxMaterials: this.getIntensifyMaxMaterials(),
       intensifyProtectedShips: this.parseShipNames(
         this.intensifyProtectedShips.value,
@@ -386,12 +384,9 @@ export class ConfigView {
       backendStartupMode: this.backendStartupMode.checked ? 'external' : 'managed',
       backendRepoPath: this.backendRepoPath.value.trim(),
       ocrGpuMode: this.ocrGpuMode.value as ConfigViewObject['ocrGpuMode'],
-      ocrMirror: this.ocrMirror.value as ConfigViewObject['ocrMirror'],
-      enhancedShipOcr: this.enhancedShipOcr.checked,
       ocrConfidence: this.clamp(this.ocrConfidence.value, 0, 1, 0.65),
       shipNameAliasesText: this.shipNameAliases.value,
       shipNameCorrectionsText: this.shipNameCorrections.value,
-      cudaPath: this.cudaPath.value.trim(),
       saveBackendScreenshots: this.saveBackendScreenshots.checked,
       pythonPath: this.pythonPath.value.trim(),
       defaultWindowWidth: Math.trunc(this.clamp(this.defaultWindowWidth.value, 854, 10000, 1280)),
@@ -403,11 +398,8 @@ export class ConfigView {
       dockFullDestroy: (Math.trunc(this.clamp(this.dockFullMode.value, 0, 3, 0))) > 0,
       repairManually: this.repairManually.value === 'true',
       bathroomCount: Math.trunc(this.clamp(this.bathroomCount.value, 1, 12, 2)),
-      destroyShipWorkMode: Math.trunc(this.clamp(this.destroyShipWorkMode.value, 0, 2, 0)),
-      destroyShipTypes: Array.from(
-        this.destroyShipTypes.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked'),
-        checkbox => checkbox.value,
-      ),
+      destroyShipWorkMode,
+      destroyShipTypes,
       removeEquipmentMode: this.removeEquipmentMode.checked,
       planRoot: this.planRoot.value.trim(),
     };
@@ -457,6 +449,32 @@ export class ConfigView {
     const show = this.debugMode.checked && this.backendStartupMode.checked;
     this.backendRepoWrap.style.display = show ? '' : 'none';
     this.backendRepoPath.required = show;
+  }
+
+  /** 显示旧的无效素材限制，避免未确认就放宽强化范围。 */
+  private renderMaterialTypes(selected: readonly string[]): void {
+    const codes = new Set([...SHIP_TYPE_FILTER_ORDER.map(code => code.toUpperCase()), ...selected]);
+    this.intensifyMaterialTypes.replaceChildren(...Array.from(codes, code => {
+      const key = code.toLowerCase();
+      const text = SHIP_TYPE_FILTER_ORDER.includes(key)
+        ? `${TYPE_LABELS[key]} ${code}`
+        : `${code}（无效）`;
+      return new Option(text, code, false, selected.includes(code));
+    }));
+  }
+
+  /** 保留旧配置的未知值，必须手动取消，避免清空列表后意外全选。 */
+  private renderDestroyShipTypes(selected: readonly string[]): void {
+    const names = new Set([...DESTROY_FILTER_LABELS, ...selected]);
+    this.destroyShipTypes.replaceChildren(...Array.from(names, name => {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.value = name;
+      input.checked = selected.includes(name);
+      label.append(input, DESTROY_FILTER_LABELS.includes(name) ? name : `${name}（无效）`);
+      return label;
+    }));
   }
 
   /** 按解装模式刷新舰种范围说明，并在不启用时禁用舰种复选框。 */
@@ -600,7 +618,6 @@ export class ConfigView {
   setBackendRepoPath(path: string): void { this.backendRepoPath.value = path; }
   setLogRoot(path: string): void { this.logRoot.value = path; }
   setPlanRoot(path: string): void { this.planRoot.value = path; }
-  setCudaPath(path: string): void { this.cudaPath.value = path; }
   getEmulatorSerial(): string { return this.emuSerial.value.trim(); }
   getIntensifyMaxMaterials(): number | null {
     if (this.intensifyUnlimitedMaterials.checked) return null;
@@ -612,16 +629,15 @@ export class ConfigView {
     this.intensifyMaxMaterials.disabled = unlimited;
     this.intensifyMaxMaterials.setAttribute('aria-disabled', String(unlimited));
   }
-  getCudaPath(): string { return this.cudaPath.value.trim(); }
   getPythonPath(): string { return this.pythonPath.value.trim(); }
   getBackendPort(): number { return Math.trunc(this.clamp(this.backendPort.value, 1, 65535, 8438)); }
 
-  setCudaStatus(
+  setWebGpuStatus(
     text: string,
     status: ConfigStatusKind,
     details = text,
   ): void {
-    this.runtimeView.setCudaStatus(text, status, details);
+    this.runtimeView.setWebGpuStatus(text, status, details);
   }
   setPythonStatus(text: string, status: ConfigStatusKind): void {
     this.runtimeView.setPythonStatus(text, status);
@@ -643,8 +659,8 @@ export class ConfigView {
     this.runtimeView.setAdbStatus(text, status);
   }
 
-  setCudaValidateLoading(loading: boolean): void {
-    this.runtimeView.setCudaValidateLoading(loading);
+  setWebGpuCheckLoading(loading: boolean): void {
+    this.runtimeView.setWebGpuCheckLoading(loading);
   }
 
   setPythonValidateLoading(loading: boolean): void {

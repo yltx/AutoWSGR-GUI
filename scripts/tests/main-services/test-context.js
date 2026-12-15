@@ -77,9 +77,6 @@ const {
   AdbService,
 } = require('../../../dist/electron/services/AdbService.js');
 const {
-  CudaEnvironmentService,
-} = require('../../../dist/electron/services/CudaEnvironmentService.js');
-const {
   GuiConfigurationService,
 } = require('../../../dist/electron/services/GuiConfigurationService.js');
 const {
@@ -123,7 +120,6 @@ module.exports = {
   ShipLibraryUpdater,
   ShipNameSynchronizer,
   AdbService,
-  CudaEnvironmentService,
   GuiConfigurationService,
   GuiSettingsCommitService,
   PythonEnvironmentService,

@@ -28,14 +28,14 @@ export class ConfigRuntimeView {
   private readonly backendStatus = document.getElementById(
     'cfg-backend-status',
   );
-  private readonly cudaStatus = document.getElementById('cfg-cuda-status');
+  private readonly webGpuStatus = document.getElementById('cfg-webgpu-status');
   private readonly pythonStatus = document.getElementById('cfg-python-status');
   private readonly adbStatus = document.getElementById('cfg-adb-status');
   private readonly shipLibraryStatus = document.getElementById(
     'ship-library-status',
   );
-  private readonly validateCudaButton = document.getElementById(
-    'btn-validate-cuda',
+  private readonly checkWebGpuButton = document.getElementById(
+    'btn-check-webgpu',
   ) as HTMLButtonElement | null;
   private readonly validatePythonButton = document.getElementById(
     'btn-validate-python',
@@ -45,13 +45,13 @@ export class ConfigRuntimeView {
   ) as HTMLButtonElement | null;
   private shipLibraryUpdateLabel = '更新舰船数据库';
 
-  setCudaStatus(
+  setWebGpuStatus(
     text: string,
     status: ConfigStatusKind,
     details = text,
   ): void {
-    this.setStatus(this.cudaStatus, text, status);
-    if (this.cudaStatus) this.cudaStatus.title = details;
+    this.setStatus(this.webGpuStatus, text, status);
+    if (this.webGpuStatus) this.webGpuStatus.title = details;
   }
 
   setPythonStatus(text: string, status: ConfigStatusKind): void {
@@ -97,10 +97,10 @@ export class ConfigRuntimeView {
     this.adbStatus.className = `adb-status adb-status-${status}`;
   }
 
-  setCudaValidateLoading(loading: boolean): void {
-    if (!this.validateCudaButton) return;
-    this.validateCudaButton.disabled = loading;
-    this.validateCudaButton.textContent = loading ? '检测中…' : '检测';
+  setWebGpuCheckLoading(loading: boolean): void {
+    if (!this.checkWebGpuButton) return;
+    this.checkWebGpuButton.disabled = loading;
+    this.checkWebGpuButton.textContent = loading ? '检测中…' : '检测 WebGPU';
   }
 
   setPythonValidateLoading(loading: boolean): void {

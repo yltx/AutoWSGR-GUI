@@ -1,4 +1,4 @@
-"""Wiki 舰种识别和 native 边界转换测试。"""
+"""Wiki 舰种识别和主仓契约转换测试。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-from native_fleet_types import NATIVE_FLEET_TYPE_LABELS
+from autowsgr.contracts.vessel_types import FLEET_VESSEL_TYPE_BY_CODE, validate_ship_library_types
 from update_ship_library import (
     build_ship_records,
     canonical_wiki_type_code,
@@ -42,40 +42,49 @@ def index_html(ship_id: int, type_icon: str) -> str:
     """
 
 
+FLEET_LABELS = {code: ship.value for code, ship in FLEET_VESSEL_TYPE_BY_CODE.items()}
+
+
 class WikiShipTypeTest(unittest.TestCase):
-    def test_legacy_schema_converts_old_wiki_codes(self) -> None:
-        ships = module_ships("CG", "CGAA", "CBG", "DDG", "DDGAA")
+    def test_database_schema_converts_old_wiki_codes(self) -> None:
+        ships = module_ships("CG", "CGAA", "CBG", "BBG", "BBGAA", "DDG", "DDGAA")
 
         schema = detect_wiki_type_schema(ships)
 
-        self.assertEqual(schema, "legacy")
+        self.assertEqual(schema, "database")
         self.assertEqual(canonical_wiki_type_code("CG", schema), "kp")
         self.assertEqual(canonical_wiki_type_code("CGAA", schema), "cg")
-        self.assertEqual(canonical_wiki_type_code("CBG", schema), "bg")
+        self.assertEqual(canonical_wiki_type_code("CBG", schema), "cbg")
+        self.assertEqual(canonical_wiki_type_code("BBG", schema), "bbg")
+        self.assertEqual(canonical_wiki_type_code("BBGAA", schema), "bg")
         self.assertEqual(canonical_wiki_type_code("DDG", schema), "asdg")
         self.assertEqual(canonical_wiki_type_code("DDGAA", schema), "aadg")
 
-    def test_native_schema_keeps_canonical_cg(self) -> None:
+    def test_table_schema_keeps_canonical_cg(self) -> None:
         ships = module_ships("CG", "KP", "BG", "ASDG", "AADG")
 
         schema = detect_wiki_type_schema(ships)
 
-        self.assertEqual(schema, "native")
+        self.assertEqual(schema, "table")
         self.assertEqual(canonical_wiki_type_code("CG", schema), "cg")
         self.assertEqual(canonical_wiki_type_code("KP", schema), "kp")
+        self.assertEqual(canonical_wiki_type_code("BG", schema), "bg")
+        self.assertEqual(canonical_wiki_type_code("CBG", schema), "cbg")
+        with self.assertRaisesRegex(ValueError, "不支持的舰种"):
+            canonical_wiki_type_code("AABG", schema)
 
     def test_mixed_or_ambiguous_schema_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "混用了"):
             detect_wiki_type_schema(module_ships("CGAA", "KP"))
         with self.assertRaisesRegex(ValueError, "无法确定"):
-            detect_wiki_type_schema(module_ships("CG"))
+            detect_wiki_type_schema(module_ships("CG", "CBG", "BBG"))
 
     def test_lua_type_is_authoritative_and_icon_is_only_an_asset(self) -> None:
         ships = module_ships("CG", "CGAA")
         records = build_ship_records(
             index_html(1, "CG"),
             ships,
-            "legacy",
+            "database",
         )
 
         self.assertEqual(records[0].ship_type_code, "kp")
@@ -85,17 +94,17 @@ class WikiShipTypeTest(unittest.TestCase):
             build_ship_records(
                 index_html(1, "CGAA"),
                 ships,
-                "legacy",
+                "database",
             )
 
     def test_cf_is_converted_to_backend_cav(self) -> None:
-        self.assertEqual(canonical_wiki_type_code("CF", "legacy"), "cav")
-        self.assertEqual(canonical_wiki_type_code("CF", "native"), "cav")
+        self.assertEqual(canonical_wiki_type_code("CF", "database"), "cav")
+        self.assertEqual(canonical_wiki_type_code("CF", "table"), "cav")
 
         records = build_ship_records(
             index_html(1, "CF"),
             module_ships("CF"),
-            "legacy",
+            "database",
         )
         self.assertEqual(records[0].ship_type_code, "cav")
         self.assertEqual(
@@ -116,7 +125,7 @@ class WikiShipTypeTest(unittest.TestCase):
             + index_html(3, "DD")
             + index_html(4, "DD"),
             ships,
-            "native",
+            "table",
         )
 
         self.assertEqual(
@@ -141,17 +150,21 @@ class WikiShipTypeTest(unittest.TestCase):
             (library_root / "labels.zh-CN.json").read_text(encoding="utf-8"),
         )
         ships = manifest["ships"]
-        allowed_types = set(NATIVE_FLEET_TYPE_LABELS)
+        allowed_types = set(FLEET_LABELS)
         manifest_type_counts = Counter(ship["ship_type"] for ship in ships)
 
-        self.assertEqual(manifest["schema_version"], 4)
+        self.assertEqual(manifest["schema_version"], 5)
+        validate_ship_library_types(manifest)
+        by_id = {ship["id"]: ship["ship_type"] for ship in ships}
+        for ship_id, code in {1020: "cbg", 1021: "cbg", 1209: "bbg", 1299: "bbg", 1602: "bg"}.items():
+            self.assertEqual(by_id[ship_id], code)
         self.assertEqual(len(ships), manifest["counts"]["ships"])
         self.assertEqual(set(manifest_type_counts), allowed_types)
         self.assertEqual(
             manifest["labels"]["ship_types"],
-            dict(NATIVE_FLEET_TYPE_LABELS),
+            FLEET_LABELS,
         )
-        self.assertEqual(labels["ship_types"], dict(NATIVE_FLEET_TYPE_LABELS))
+        self.assertEqual(labels["ship_types"], FLEET_LABELS)
         self.assertEqual(
             next(ship["ship_type"] for ship in ships if ship["name"] == "大淀·改"),
             "cav",

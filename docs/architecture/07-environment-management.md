@@ -27,7 +27,7 @@ GUI 只接受 Python 3.12 或 3.13。查找顺序：
 | `backendRequirement.ts` | 打包后端发行清单 |
 | `backendContractProbe.ts` | AutoWSGR 正式运行契约探测 |
 | `updater.ts` | managed 后端兼容检查和固定提交安装 |
-| `cuda.ts` | CUDA 环境变量和 PyTorch 能力 |
+| `managedSite.ts` | 核实固定来源、切换旧 OCR 环境并保留备份 |
 | `utils.ts` | `_pth`、pip、环境变量和路径辅助 |
 | `index.ts` | 对 Main Service 的聚合出口 |
 
@@ -42,7 +42,8 @@ IPC 通过 `PythonEnvironmentService` 使用这些能力。
 | `external` + 外部 Python | 用户指定仓库和解释器 | 解释器自身环境 + 仓库 |
 
 external 仓库无效时直接失败，不能回退 managed，也不能把 GUI site-packages
-偷偷混入外部解释器。
+混入外部解释器。旧仓库不支持 FastOCR 或舰种 v2 时提示用户更新仓库，
+避免自动重装依赖后仍无法启动。
 
 稳定版发布流程按 `build/backend-distribution.json` 将后端固定到明确提交。安装后
 清除 `.env_ready`，首次启动按 `forceUpdateOnInstall` 完成受控更新和复核。
@@ -52,41 +53,42 @@ external 仓库无效时直接失败，不能回退 managed，也不能把 GUI s
 `{appRoot}/.env_ready` 缓存已验证的环境身份，包括：
 
 - Python 路径和版本。
-- AutoWSGR 版本/来源。
+- AutoWSGR 版本、来源和 managed 模式下的固定提交。
 - managed/external 模式和仓库。
 - 依赖安装目标。
 
 快速路径仍会检查解释器、环境身份和后端契约。配置、安装目标或后端来源变化后
 删除标记；失败时不写完成标记，使下次启动继续检查。
 
-## CUDA 与 OCR
+## FastOCR 与舰卡加速
 
-配置：
+文字与舰名识别由后端内置 FastOCR 在 CPU 上执行。启动前的隔离探针用
+`Launcher.create_ocr()` 加载 PP-OCRv6-small，验证舰种 v2、截图保存设置和 ASGI 入口。
+常规依赖检查仅验证引擎接口，避免每次扫描都初始化模型。
 
-- `ocr_gpu_mode`: `auto | cpu | cuda`
-- `cuda_path`
+WSG-NCC 独立识别舰卡。后端保留环境变量的历史取值，通过
+`resolve_ocr_gpu_enabled` 决定是否尝试 WebGPU。
 
-`ocr_gpu_mode` 是唯一的用户侧识别加速设置，但 EasyOCR 与 WSG-NCC 使用不同的
-GPU 技术并独立解析：
+| GUI 舰卡设置 | 传给后端的值 | WSG-NCC 行为 |
+|---|---|---|
+| 自动（含旧 cuda） | cuda | 尝试 WebGPU，初始化失败时回退到 CPU |
+| 仅 CPU | cpu | 关闭舰卡 GPU 加速 |
 
-- EasyOCR 在启动前使用同一 Python 探测 `torch.cuda.is_available()`，最终只向后端
-  传明确模式 `cpu` 或 `cuda`。
-- WSG-NCC 使用 WebGPU（Windows 下由 `wgpu-native` 选择 DX12/Vulkan），`auto` 和
-  `cuda` 均尝试 GPU；GPU adapter/device/shader 不可用时由识别器安全回退 CPU。
-- 强制 `cpu` 同时关闭 EasyOCR CUDA 和 WSG-NCC WebGPU。
-- 强制 `cuda` 但 EasyOCR 的 CUDA 探测失败时直接报错。
-- FastOCR 是独立的 CPU-only 舰名文字识别路径，不受此设置影响，也不参与
-  WSG-NCC 舰船卡身份识别。
+发行清单的 `runtimeRequirements` 同时用于 GUI 安装、修复和 CI。保留
+cffi、rendercanvas 和 wgpu。启动只要求这些依赖可导入，用户主动检测时才尝试
+用随 GUI 分发的 WSG-NCC 创建 WebGPU 设备。
 
-managed Python 依赖契约显式安装并导入检查 `cffi>=1.17,<3`、
-`rendercanvas>=2.4,<3` 和 `wgpu==0.32.0`；健康检查只导入
-`wgpu.backends.wgpu_native`，不要求机器必须存在 GPU adapter。
+旧 managed 目录包含 EasyOCR、Torch 或与 headless 共享 cv2 的其他 OpenCV 包时，
+在同级临时目录全量安装，隔离验证后切换并保留原目录。外部解释器不做此迁移。
+打包时排除 python 下的 site-packages、site-packages.new-* 和 site-packages.previous-*。
+确认新环境正常后，可自行清理对应的 previous 备份。
+托管环境只统计自管目录中的包。修复时核对版本、模块及必要 API，避免将残缺的 cv2 包判为可用。
+固定提交用 pip 的 direct_url.json 核实，避免同一版本号下的不同代码被混用。
 
-正式环境变量：
+### 后端进程环境
 
 ```text
 AUTOWSGR_OCR_GPU_MODE=cpu|cuda
-AUTOWSGR_WSG_NCC_GPU=true|false
 AUTOWSGR_SAVE_IMAGES=true|false
 AUTOWSGR_SHIP_LIBRARY=<resource>/resource/ship-library
 AUTOWSGR_STRENGTHEN_DATA=<resource>/resource/strengthen.json
@@ -112,6 +114,9 @@ WSG-NCC 运行数据和 Python runtime 必须随安装资源提供，不能依�
 special ID：`8007`、`8009`、`8111`、`8116`。不得从同名普通舰复制或猜测数值；这些
 ID 若被识别为目标或素材，后端因缺少 `strengthenMax`/`strengthenSupply` 必须 fail closed。
 
+开发和安装模式共用 `build/backend-distribution.json` 的提交。该提交要求
+`maafw>=6,<6.1`。启动检查会核对后端导出的舰种契约版本和中文标签，避免旧环境把大巡解释成防战。
+
 ## ADB 与模拟器
 
 | 能力 | 所有者 |
@@ -131,10 +136,10 @@ NSIS 覆盖安装也只按完整可执行路径停止安装目录中的 `adb.exe
 
 ```text
 解析 PythonEnvironment
-  -> 构建 PATH/CUDA/ADB 环境
-  -> 探测 torch CUDA
-  -> 选择明确 OCR 模式
+  -> 构建 Python、ADB 和只读资源路径
+  -> 设置 WSG-NCC 加速和截图偏好
   -> 验证 AutoWSGR 实际导入来源
+  -> 预检 FastOCR 与舰种表
   -> 验证正式环境变量行为
   -> 验证 autowsgr.server.main:app 是 ASGI
   -> spawn python -X utf8 -c <bootstrap>

@@ -4567,14 +4567,14 @@
         "id": 1020,
         "name": "阿拉斯加·改",
         "nation": "美国",
-        "ship_type": "bg",
+        "ship_type": "cbg",
         "is_retrofit": true
     },
     {
         "id": 1021,
         "name": "关岛·改",
         "nation": "美国",
-        "ship_type": "bg",
+        "ship_type": "cbg",
         "is_retrofit": true
     },
     {

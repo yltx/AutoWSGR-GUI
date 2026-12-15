@@ -2,6 +2,17 @@
   "id": "stable",
   "repository": "OpenWSGR/AutoWSGR",
   "ref": "main",
-  "commit": "49c28a28d80d55f1aba4bfb44c4a4a4e7e1bfc21",
-  "forceUpdateOnInstall": true
+  "commit": "327bcc6f07946a953b5f8235cd008748cebdaebb",
+  "forceUpdateOnInstall": true,
+  "runtimeRequirements": [
+    "requests>=2.32.5",
+    "beautifulsoup4>=4.12.0",
+    "maafw>=6,<6.1",
+    "autowsgr-native==0.4.0",
+    "opencv-python-headless",
+    "packaging>=23",
+    "cffi>=1.17,<3",
+    "rendercanvas>=2.4,<3",
+    "wgpu==0.32.0"
+  ]
 }

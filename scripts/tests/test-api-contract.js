@@ -31,8 +31,8 @@ const {
 } = require('../../dist/src/shared/shipLibrary.js');
 const {
   FLEET_SHIP_TYPE_CODES,
-  NATIVE_FLEET_SHIP_TYPE_CODES,
-  NATIVE_FLEET_SHIP_TYPE_LABELS,
+  BACKEND_FLEET_SHIP_TYPE_CODES,
+  BACKEND_FLEET_SHIP_TYPE_LABELS,
   normalizeFleetShipTypeCode,
   SHIP_TYPE_FILTER_ORDER,
   TYPE_LABELS,
@@ -439,7 +439,7 @@ const plan = PlanModel.fromYaml([
   '            ship_type: [bb]',
   '            max_level: 90',
   '      - name: 重庆',
-  '        ship_type: [kp, cg, bg, bbg, asdg, aadg, ap]',
+  '        ship_type: [kp, cg, cbg, bg, bbg, asdg, aadg, ap]',
   '        candidates:',
   '          - name: 长春',
   '      - ship_type: [ss]',
@@ -484,7 +484,7 @@ assert.deepEqual(candidateOnly.candidates, [
 assert.equal(strictPrimary.name, '重庆');
 assert.deepEqual(
   strictPrimary.ship_type,
-  ['kp', 'cg', 'bg', 'bbg', 'asdg', 'aadg', 'ap'],
+  ['kp', 'cg', 'cbg', 'bg', 'bbg', 'asdg', 'aadg', 'ap'],
 );
 assert.deepEqual(strictPrimary.candidates, [{ name: '长春' }]);
 assert.equal(typeof anonymousFilter.name, 'string');
@@ -723,33 +723,36 @@ assert.deepEqual(rotatedAliasRequest.plan.fleet_rules[0], {
 
 assert.equal(request.plan.node_defaults.long_missile_support, true);
 assert.deepEqual(request.plan.node_defaults.proceed_stop, [1, 2]);
+assert.equal(TYPE_LABELS.cbg, '大巡');
+assert.equal(TYPE_LABELS.bbg, '导战');
+assert.equal(TYPE_LABELS.bg, '防战');
 assert.equal(TYPE_LABELS.kp, '导巡');
 assert.equal(TYPE_LABELS.cg, '防巡');
 assert.deepEqual(
-  new Set(NATIVE_FLEET_SHIP_TYPE_CODES),
-  new Set(Object.keys(NATIVE_FLEET_SHIP_TYPE_LABELS)),
+  new Set(BACKEND_FLEET_SHIP_TYPE_CODES),
+  new Set(Object.keys(BACKEND_FLEET_SHIP_TYPE_LABELS)),
 );
 assert.deepEqual(
   new Set(SHIP_TYPE_FILTER_ORDER),
-  new Set(NATIVE_FLEET_SHIP_TYPE_CODES),
+  new Set(BACKEND_FLEET_SHIP_TYPE_CODES),
 );
 assert.deepEqual(
   new Set(FLEET_SHIP_TYPE_CODES),
-  new Set([...NATIVE_FLEET_SHIP_TYPE_CODES, 'ss_or_ssg']),
+  new Set([...BACKEND_FLEET_SHIP_TYPE_CODES, 'ss_or_ssg']),
 );
-const nativeShipTypes = new Set(NATIVE_FLEET_SHIP_TYPE_CODES);
+const backendShipTypes = new Set(BACKEND_FLEET_SHIP_TYPE_CODES);
 assert.ok(ALL_SHIPS.length >= 875);
 for (const ship of ALL_SHIPS) {
   assert.equal(
-    nativeShipTypes.has(ship.ship_type),
+    backendShipTypes.has(ship.ship_type),
     true,
     `${ship.name} 使用了非 canonical 舰种 ${ship.ship_type}`,
   );
 }
-for (const shipType of ['cg', 'bg', 'asdg', 'kp']) {
+for (const shipType of ['cg', 'cbg', 'bbg', 'bg', 'asdg', 'kp']) {
   assert.equal(normalizeFleetShipTypeCode(shipType), shipType);
 }
-for (const shipType of ['cgaa', 'cbg', 'ddg', 'ddgaa', 'cf']) {
+for (const shipType of ['cgaa', 'aabg', 'ddg', 'ddgaa', 'cf', 'nap']) {
   assert.equal(normalizeFleetShipTypeCode(shipType), null);
 }
 
@@ -839,6 +842,23 @@ const crossRepoCases = [
     '            relaxed: true',
     '',
   ].join('\n')),
+  buildFleetContractCase('vessel-table', [
+    'chapter: 1',
+    'map: 1',
+    'fleet_presets:',
+    '  - name: 舰种缩写',
+    '    ships:',
+    '      - name: 阿拉斯加·改',
+    '        search_name: 阿拉斯加',
+    '        ship_type: [cbg]',
+    '      - name: 密苏里·改',
+    '        search_name: 密苏里',
+    '        ship_type: [bbg]',
+    '      - name: 密西西比·改',
+    '        search_name: 密西西比',
+    '        ship_type: [bg]',
+    '',
+  ].join('\n')),
 ];
 
 const legacyApiRules = crossRepoCases[1].request.plan.fleet_rules;
@@ -906,6 +926,11 @@ assert.deepEqual(mixedApiRule.candidates, [
 
 const backendContracts = runBackendFleetContract(crossRepoCases);
 assert.equal(backendContracts.length, crossRepoCases.length);
+assert.deepEqual(
+  backendContracts.find(contract => contract.name === 'vessel-table')
+    .api.map(slot => slot.primary.ship_type),
+  [['大巡'], ['导战'], ['防战']],
+);
 for (const contract of backendContracts) {
   assert.deepEqual(
     contract.api,

@@ -37,10 +37,7 @@ from urllib.parse import urljoin
 
 import requests
 from bs4 import BeautifulSoup
-from native_fleet_types import (
-    NATIVE_FLEET_TYPE_LABELS,
-    canonical_native_fleet_type,
-)
+from autowsgr.contracts.vessel_types import FLEET_VESSEL_TYPE_BY_CODE
 
 WIKI_ROOT = "https://www.zjsnrwiki.com"
 WIKI_API = f"{WIKI_ROOT}/api.php"
@@ -50,19 +47,18 @@ PATCH_MODULE = "模块:特殊数据/舰娘"
 USER_AGENT = "AutoWSGR-GUI ship-library-updater/1.0 (local incremental cache)"
 
 # GUI 直接使用后端中文名称，避免舰种契约更新后显示文本再次分叉。
-TYPE_LABELS_ZH = dict(NATIVE_FLEET_TYPE_LABELS)
-LEGACY_WIKI_TYPE_TO_CANONICAL_CODE = {
-    "CBG": "bg",
+TYPE_LABELS_ZH = {code: ship.value for code, ship in FLEET_VESSEL_TYPE_BY_CODE.items()}
+DATABASE_WIKI_TYPE_TO_CANONICAL_CODE = {
     "CG": "kp",
     "CGAA": "cg",
     "DDG": "asdg",
     "DDGAA": "aadg",
-    "BBGAA": "aabg",
+    "BBGAA": "bg",
 }
-LEGACY_ONLY_WIKI_TYPE_CODES = frozenset(
-    set(LEGACY_WIKI_TYPE_TO_CANONICAL_CODE) - {"CG"},
+DATABASE_ONLY_WIKI_TYPE_CODES = frozenset(
+    set(DATABASE_WIKI_TYPE_TO_CANONICAL_CODE) - {"CG"},
 )
-NATIVE_ONLY_WIKI_TYPE_CODES = frozenset({"AADG", "ASDG", "BG", "KP"})
+TABLE_ONLY_WIKI_TYPE_CODES = frozenset({"AADG", "ASDG", "BG", "KP"})
 SIZE_LABELS_ZH = {
     "large": "大型舰",
     "medium": "中型舰",
@@ -73,7 +69,7 @@ ROLE_LABELS_ZH = {
     "escort": "护卫舰",
 }
 SIZE_TYPE_GROUPS = {
-    "large": ("cv", "av", "bb", "bbv", "bc", "bg", "bbg", "aabg"),
+    "large": ("cv", "av", "bb", "bbv", "bc", "cbg", "bbg", "bg"),
     "medium": ("cvl", "ca", "cav", "cl", "clt", "kp", "cg"),
     "small": ("dd", "asdg", "aadg", "bm", "ss", "sc", "ssg", "ap"),
 }
@@ -84,9 +80,9 @@ ROLE_TYPE_GROUPS = {
         "bb",
         "bbv",
         "bc",
-        "bg",
+        "cbg",
         "bbg",
-        "aabg",
+        "bg",
         "kp",
         "asdg",
         "ssg",
@@ -271,50 +267,52 @@ def parse_ship_module(
     return by_id
 
 
-WikiTypeSchema = Literal["legacy", "native"]
+WikiTypeSchema = Literal["database", "table"]
 
 
 def detect_wiki_type_schema(
     module_ships: dict[int, dict[str, Any]],
 ) -> WikiTypeSchema:
-    """按完整 Lua 数据集识别 Wiki 使用的旧舰种或 native 舰种体系。"""
+    """按完整数据集区分百科数据库内部代码与舰船类型表缩写。"""
     source_codes = {
         str(source["type"]).strip().upper() for source in module_ships.values()
     }
-    legacy_codes = source_codes & LEGACY_ONLY_WIKI_TYPE_CODES
-    native_codes = source_codes & NATIVE_ONLY_WIKI_TYPE_CODES
-    if legacy_codes and native_codes:
+    database_codes = source_codes & DATABASE_ONLY_WIKI_TYPE_CODES
+    table_codes = source_codes & TABLE_ONLY_WIKI_TYPE_CODES
+    if database_codes and table_codes:
         raise ValueError(
-            "Wiki 舰种数据混用了 legacy/native code: "
-            f"legacy={sorted(legacy_codes)}, native={sorted(native_codes)}",
+            "Wiki 舰种数据混用了 database/table code: "
+            f"database={sorted(database_codes)}, table={sorted(table_codes)}",
         )
-    if legacy_codes:
-        return "legacy"
-    if native_codes:
-        return "native"
+    if database_codes:
+        return "database"
+    if table_codes:
+        return "table"
     if "CG" in source_codes:
         raise ValueError("Wiki 舰种 schema 无法确定: CG 在两套体系中的语义不同")
-    return "native"
+    return "table"
 
 
 def canonical_wiki_type_code(
     value: str,
     schema: WikiTypeSchema,
 ) -> str:
-    """只在 Wiki 导入边界把旧 code 转换为 native canonical code。"""
+    """仅在导入边界把数据库代码转换为主仓使用的舰船类型表缩写。"""
     source_code = value.strip().upper()
     if source_code == "CF":
         source_code = "cav"
-    if schema == "legacy":
-        source_code = LEGACY_WIKI_TYPE_TO_CANONICAL_CODE.get(
+    if schema == "database":
+        source_code = DATABASE_WIKI_TYPE_TO_CANONICAL_CODE.get(
             source_code,
             source_code.lower(),
         )
-    elif schema == "native":
+    elif schema == "table":
         source_code = source_code.lower()
     else:
         raise ValueError(f"不支持的 Wiki 舰种 schema: {schema}")
-    return canonical_native_fleet_type(source_code)
+    if source_code not in TYPE_LABELS_ZH:
+        raise ValueError(f"不支持的舰种: {value!r}")
+    return source_code
 
 
 def country_group(source_country: str) -> str:
@@ -1019,7 +1017,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     generated_at = utc_now()
     labels = labels_manifest()
     manifest = {
-        "schema_version": 4,
+        "schema_version": 5,
         "generated_at": generated_at,
         "source": {
             "wiki": WIKI_ROOT,

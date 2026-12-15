@@ -36,8 +36,7 @@ export interface GuiSettingsCommitRequest {
   backendPort: number;
   backendStartupMode: 'managed' | 'external';
   backendRepoPath: string | null;
-  ocrGpuMode: 'auto' | 'cpu' | 'cuda';
-  cudaPath: string | null;
+  ocrGpuMode: 'auto' | 'cpu';
   saveBackendScreenshots: boolean;
   pythonPath: string | null;
   windowPreferences: WindowPreferences;
@@ -57,15 +56,17 @@ export interface AdbOperationResult {
   message: string;
 }
 
-export interface CudaValidationResult {
-  valid: boolean;
-  path: string;
-  version: string | null;
-  kind?: 'toolkit' | 'runtime';
-  torchVersion?: string | null;
-  device?: string | null;
-  error?: string;
+export interface EnvCheckResult {
+  pythonCmd: string | null;
+  pythonVersion: string | null;
+  missingPackages: string[];
+  incompatibleBackend?: string;
+  allReady: boolean;
 }
+
+export type WebGpuStatus =
+  | { available: true; device: string }
+  | { available: false; error: string };
 
 export type GuiUpdateStatus =
   | {
@@ -359,12 +360,7 @@ export interface ElectronBridge {
   getConfigDir: () => Promise<string>;
   listPlanFiles: () => Promise<{ name: string; file: string }[]>;
   openFolder: (folderPath: string) => Promise<void>;
-  checkEnvironment: () => Promise<{
-    pythonCmd: string | null;
-    pythonVersion: string | null;
-    missingPackages: string[];
-    allReady: boolean;
-  }>;
+  checkEnvironment: () => Promise<EnvCheckResult>;
   installDeps: () => Promise<{ success: boolean; output: string }>;
   startBackend: () => Promise<{ success: boolean; message: string }>;
   runSetup: () => Promise<{ success: boolean; output: string }>;
@@ -407,15 +403,11 @@ export interface ElectronBridge {
   setBackendRepoPath: (
     repoPath: string | null,
   ) => Promise<void>;
-  getOcrGpuMode: () => 'auto' | 'cpu' | 'cuda';
+  getOcrGpuMode: () => 'auto' | 'cpu';
   setOcrGpuMode: (
-    mode: 'auto' | 'cpu' | 'cuda',
+    mode: 'auto' | 'cpu',
   ) => Promise<void>;
-  getCudaPath: () => string;
-  setCudaPath: (cudaPath: string | null) => Promise<void>;
-  validateCudaPath: (
-    cudaPath: string,
-  ) => Promise<CudaValidationResult>;
+  checkWebGpu: () => Promise<WebGpuStatus>;
   getSaveBackendScreenshots: () => boolean;
   setSaveBackendScreenshots: (enabled: boolean) => Promise<void>;
   getWindowPreferences: () => WindowPreferences;

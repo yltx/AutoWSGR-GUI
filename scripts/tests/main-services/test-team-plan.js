@@ -33,7 +33,6 @@ const {
   ShipLibraryService,
   ShipLibraryUpdater,
   AdbService,
-  CudaEnvironmentService,
   GuiConfigurationService,
   PythonEnvironmentService,
   temporaryDirectory,
@@ -321,19 +320,19 @@ function testTeamPlanServices() {
       relaxed: false,
     })),
   );
-  const nativeShipTypes = [
+  const backendShipTypes = [
     'aadg', 'ap', 'asdg', 'av', 'bb', 'bbg', 'bbv', 'bc', 'bg', 'bm',
-    'ca', 'cav', 'cg', 'cl', 'clt', 'cv', 'cvl', 'dd', 'kp', 'sc',
+    'ca', 'cav', 'cbg', 'cg', 'cl', 'clt', 'cv', 'cvl', 'dd', 'kp', 'sc',
     'ss', 'ssg', 'ss_or_ssg',
   ];
-  for (const shipType of nativeShipTypes) {
+  for (const shipType of backendShipTypes) {
     const plan = codec.normalize({
       name: `舰种-${shipType}`,
       ships: [{ name: '测试舰船', ship_type: [shipType] }],
     });
     assert.deepEqual(plan.ships[0].ship_type, [shipType]);
   }
-  for (const invalidShipType of ['cf', 'cgaa', 'cbg', 'ddg', 'ddgaa']) {
+  for (const invalidShipType of ['cf', 'cgaa', 'aabg', 'ddg', 'ddgaa']) {
     assert.throws(
       () => codec.normalize({
         name: '非 canonical 舰种',

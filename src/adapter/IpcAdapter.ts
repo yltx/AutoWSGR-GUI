@@ -72,7 +72,7 @@ export type SettingsGateway = Pick<
   | 'openFolder'
   | 'readManagedCombatPlan'
   | 'updateShipLibrary'
-  | 'validateCudaPath'
+  | 'checkWebGpu'
   | 'validatePython'
 >;
 
@@ -122,7 +122,6 @@ export type ConfigurationGateway = Pick<
   | 'getBackendPort'
   | 'getBackendRepoPath'
   | 'getBackendStartupMode'
-  | 'getCudaPath'
   | 'getGuiAutomationSettings'
   | 'getAllowTestUpdates'
   | 'getOcrGpuMode'

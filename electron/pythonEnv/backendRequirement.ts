@@ -13,24 +13,15 @@ export interface BackendDistribution {
   ref: string;
   commit: string;
   forceUpdateOnInstall: boolean;
+  runtimeRequirements: readonly string[];
 }
-
-const DEFAULT_DISTRIBUTION: BackendDistribution = {
-  id: 'stable',
-  repository: 'OpenWSGR/AutoWSGR',
-  ref: 'main',
-  commit: 'b9cfa72e4be10418b5f21e9f68388505a6515925',
-  forceUpdateOnInstall: true,
-};
 
 /** 校验打包器写入的后端发行清单；正式包缺失或损坏时失败关闭。 */
 function readBackendDistribution(): BackendDistribution {
   const resourcesPath = process.resourcesPath;
-  if (process.defaultApp || !resourcesPath) return DEFAULT_DISTRIBUTION;
-  const manifestPath = path.join(
-    resourcesPath,
-    'backend-distribution.json',
-  );
+  const manifestPath = process.defaultApp || !resourcesPath
+    ? path.resolve(__dirname, '../../../build/backend-distribution.json')
+    : path.join(resourcesPath, 'backend-distribution.json');
   try {
     const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
     if (
@@ -42,6 +33,12 @@ function readBackendDistribution(): BackendDistribution {
       && typeof raw.commit === 'string'
       && /^[0-9a-f]{40}$/.test(raw.commit)
       && typeof raw.forceUpdateOnInstall === 'boolean'
+      && Array.isArray(raw.runtimeRequirements)
+      && raw.runtimeRequirements.length > 0
+      && raw.runtimeRequirements.every((value: unknown) => (
+        typeof value === 'string'
+        && /^[A-Za-z0-9][\w.-]*(?:(?:==|>=|<)[\d.]+(?:,(?:>=|<)[\d.]+)*)?$/.test(value)
+      ))
     ) {
       return raw as BackendDistribution;
     }

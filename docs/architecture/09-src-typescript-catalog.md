@@ -222,11 +222,11 @@ src/
 | `campaign.ts` | 每日战役固定次数 |
 | `decisiveAutomation.ts` | 自动决战来源 |
 | `decisivePlan.ts` | 决战持久化契约 |
-| `fleetShipTypes.ts` | 22 舰种公开规则 |
+| `fleetShipTypes.ts` | 后端舰种、组合条件和筛选顺序 |
 | `legacyDecisiveAutomation.ts` | 旧决战字段归档 |
 | `lootPlans.ts` | 战利品计划稳定标识 |
 | `migrationConflicts.ts` | 迁移冲突 DTO |
-| `nativeFleetShipTypes.generated.ts` | 从 AutoWSGR 同步的生成快照 |
+| `backendFleetShipTypes.generated.ts` | 从 AutoWSGR 同步的生成快照 |
 | `nodeDecision.ts` | 节点决策纯规则 |
 | `normalFightQuota.ts` | 自动出击额度纯规则 |
 | `shipCatalog.ts` | 只读舰船目录辅助 |

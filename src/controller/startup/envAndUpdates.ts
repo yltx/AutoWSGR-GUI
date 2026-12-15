@@ -45,6 +45,10 @@ export async function checkAndPrepareEnv(
     }
   }
 
+  if (env.incompatibleBackend) {
+    Logger.error('本地 AutoWSGR 版本不兼容，请更新仓库或改用托管模式。' + env.incompatibleBackend);
+    return false;
+  }
   if (env.allReady) return true;
 
   Logger.info(`正在安装缺失依赖: ${env.missingPackages.join(', ')}…`);

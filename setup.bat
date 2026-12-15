@@ -24,7 +24,7 @@ echo.
 if not exist "%TEMP_DIR%" mkdir "%TEMP_DIR%"
 
 :: --- Python (portable) ---
-echo [1/3] Checking Python...
+echo [1/2] Checking Python...
 
 :: Check local portable Python first
 if exist "%PYTHON_EXE%" (
@@ -83,6 +83,12 @@ if exist "!PTH_FILE!" (
     powershell -NoProfile -Command "(Get-Content '!PTH_FILE!') -replace '^#import site','import site' | Set-Content '!PTH_FILE!'"
 )
 
+:: Embedded Python ignores PYTHONPATH, including during backend builds.
+if exist "!PTH_FILE!" (
+    powershell -NoProfile -Command "if ((Get-Content -LiteralPath $env:PTH_FILE) -notcontains 'site-packages') { Add-Content -LiteralPath $env:PTH_FILE -Value 'site-packages' -Encoding ASCII }"
+    if !errorlevel! neq 0 goto :error
+)
+
 :: Install pip
 echo       Installing pip...
 curl -sSL -o "%TEMP_DIR%\get-pip.py" "https://bootstrap.pypa.io/get-pip.py"
@@ -129,13 +135,24 @@ echo [2/2] Installing Python dependencies...
 set "TARGET_DIR=%APP_DIR%\python\site-packages"
 if not exist "%TARGET_DIR%" mkdir "%TARGET_DIR%"
 
-"!PYTHON_EXE!" -m pip install --upgrade pip 2>nul
-"!PYTHON_EXE!" -m pip install --target "%TARGET_DIR%" --upgrade setuptools autowsgr
+:: Existing installations must use the GUI's verified side-by-side migration.
+set "BACKEND_MANIFEST=%SCRIPT_DIR%backend-distribution.json"
+if not exist "%BACKEND_MANIFEST%" set "BACKEND_MANIFEST=%SCRIPT_DIR%build\backend-distribution.json"
+powershell -NoProfile -Command ^
+  "$ErrorActionPreference = 'Stop';" ^
+  "$m = Get-Content -LiteralPath $env:BACKEND_MANIFEST -Raw | ConvertFrom-Json;" ^
+  "if ($m.repository -ne 'OpenWSGR/AutoWSGR' -or $m.commit -notmatch '^[0-9a-f]{40}$' -or -not $m.runtimeRequirements) { throw 'Invalid backend manifest' };" ^
+  "$requirements = @($m.runtimeRequirements);" ^
+  "if ($requirements.Where({ $_ -notmatch '^[A-Za-z0-9][\w.-]*(?:(?:==|>=|<)[\d.]+(?:,(?:>=|<)[\d.]+)*)?$' })) { throw 'Invalid requirements' };" ^
+  "if (Get-ChildItem -LiteralPath $env:TARGET_DIR -Force | Select-Object -First 1) { Write-Host 'Existing packages will be checked and migrated by the GUI at startup.'; exit 0 };" ^
+  "$url = 'https://github.com/' + $m.repository + '/archive/' + $m.commit + '.zip';" ^
+  "& $env:PYTHON_EXE -m pip install --target $env:TARGET_DIR --upgrade setuptools 'hatchling>=1.27' hatch-vcs; if ($LASTEXITCODE) { exit $LASTEXITCODE };" ^
+  "$env:PYTHONPATH = $env:TARGET_DIR;" ^
+  "& $env:PYTHON_EXE -m pip install --target $env:TARGET_DIR --upgrade @requirements $url; exit $LASTEXITCODE"
 if !errorlevel! neq 0 (
-    echo       FAILED: pip install autowsgr failed
+    echo       FAILED: pinned backend installation failed
     goto :error
 )
-echo       OK: autowsgr installed to project directory
 
 :: --- Cleanup ---
 echo.

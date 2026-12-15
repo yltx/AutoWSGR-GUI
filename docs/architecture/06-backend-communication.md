@@ -75,7 +75,7 @@ Controller 依赖窄接口，View 不依赖任何 Adapter。
 | 文件 | 领域 |
 |---|---|
 | `FileIpc.ts` | 受限文件、对话框、目录打开 |
-| `ConfigurationIpc.ts` | GUI 设置、窗口、Python/CUDA 配置 |
+| `ConfigurationIpc.ts` | GUI 设置、窗口、Python/WebGPU 配置 |
 | `CombatPlanIpc.ts` | 作战方案管理、导入、导出和运行时准备 |
 | `TeamPlanIpc.ts` | 编队方案 |
 | `DailyPlanIpc.ts` | 日常方案 |
@@ -203,7 +203,9 @@ WebSocket 完成事件的后端 `task_id` 与 GUI 的轮次 `id/logicalId` 是�
 Main 启动前由 `BackendRuntimeContract` 验证：
 
 - 实际导入的 `autowsgr` 位于声明的唯一来源。
-- `AUTOWSGR_OCR_GPU_MODE` 行为可用。
+- 舰种契约 v2 及其代码和标签匹配 GUI 快照。
+- Launcher 可用后端内置模型创建 FastOCR 引擎。
+- `AUTOWSGR_OCR_GPU_MODE` 能按后端的约定控制 WSG-NCC 舰卡加速。
 - `AUTOWSGR_SAVE_IMAGES` 行为可用。
 - `autowsgr.server.main:app` 是可调用 ASGI 应用。
 

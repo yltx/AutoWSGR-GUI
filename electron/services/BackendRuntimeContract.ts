@@ -1,45 +1,24 @@
 /**
  * 定义 GUI 与 AutoWSGR 后端之间的正式运行契约。
  *
- * GUI 只通过环境变量控制 OCR 加速和截图保存，不修改后端类、
- * 函数或日志模块的私有成员。启动前会检查当前后端是否支持这些
- * 环境变量，并确认实际导入的源码来自当前环境声明的唯一来源。
+ * FastOCR 始终使用 CPU。GUI 只控制 WSG-NCC 舰卡识别加速和截图保存。
+ * 启动前检查当前后端来源、识别引擎和服务入口。
  */
 import type { PythonEnvironment } from '../pythonEnv';
 import {
   buildBackendRuntimeContractProbeLines,
 } from '../pythonEnv/backendContractProbe';
 
-export type BackendOcrGpuMode = 'auto' | 'cpu' | 'cuda';
-export type ResolvedBackendOcrGpuMode = Exclude<
-  BackendOcrGpuMode,
-  'auto'
->;
-
 export interface BackendRuntimeSettings {
-  ocrGpuMode: ResolvedBackendOcrGpuMode;
   wsgNccGpu: boolean;
   saveImages: boolean;
 }
 
-export const BACKEND_RUNTIME_CONTRACT = 'gui-runtime-env-v1';
+export const BACKEND_RUNTIME_CONTRACT = 'gui-runtime-env-v2';
 
-/** 将 GUI 模式与 CUDA 探测结果转换为后端支持的明确模式。 */
-export function selectBackendOcrGpuMode(
-  requestedMode: BackendOcrGpuMode,
-  cudaAvailable: boolean,
-): ResolvedBackendOcrGpuMode {
-  if (requestedMode === 'cpu') return 'cpu';
-  if (cudaAvailable) return 'cuda';
-  if (requestedMode === 'auto') return 'cpu';
-  throw new Error('已强制使用 CUDA，但未检测到可用 CUDA');
-}
-
-/** WSG-NCC 使用 WebGPU；非 CPU 模式均尝试 GPU，并由运行时安全回退。 */
-export function selectBackendWsgNccGpu(
-  requestedMode: BackendOcrGpuMode,
-): boolean {
-  return requestedMode !== 'cpu';
+/** 旧设置 cuda 与 auto 都允许舰卡识别尝试 WebGPU，只有 cpu 显式关闭。 */
+export function selectBackendWsgNccGpu(mode: unknown): boolean {
+  return mode !== 'cpu';
 }
 
 function pythonLiteral(value: string): string {
@@ -87,8 +66,8 @@ export function applyBackendRuntimeSettings(
 ): NodeJS.ProcessEnv {
   return {
     ...baseEnv,
-    AUTOWSGR_OCR_GPU_MODE: settings.ocrGpuMode,
-    AUTOWSGR_WSG_NCC_GPU: settings.wsgNccGpu ? 'true' : 'false',
+    // 后端 resolve_ocr_gpu_enabled 沿用历史协议，cuda 表示允许 WSG-NCC 使用 WebGPU。
+    AUTOWSGR_OCR_GPU_MODE: settings.wsgNccGpu ? 'cuda' : 'cpu',
     AUTOWSGR_SAVE_IMAGES: settings.saveImages ? 'true' : 'false',
   };
 }
@@ -101,7 +80,7 @@ export function buildBackendCapabilityProbe(
     ...pythonPathSetup(environment),
     ...sourceVerification(environment),
     ...buildBackendRuntimeContractProbeLines(),
-    '_verify_gui_runtime_contract()',
+    '_verify_gui_runtime_contract(load_ocr=True)',
     'from autowsgr.server.main import app as _backend_app',
     'import inspect as _inspect',
     'if not callable(_backend_app):',
@@ -123,8 +102,7 @@ export function buildBackendBootstrap(
     ...pythonPathSetup(environment),
     ...sourceVerification(environment),
     "print('[Bootstrap] autowsgr=' + str(_autowsgr_file))",
-    "print('[Bootstrap] ocr_gpu_mode=' + os.environ.get('AUTOWSGR_OCR_GPU_MODE', 'cpu'))",
-    "print('[Bootstrap] wsg_ncc_gpu=' + os.environ.get('AUTOWSGR_WSG_NCC_GPU', 'false'))",
+    "print('[Bootstrap] FastOCR=CPU, WSG-NCC WebGPU=' + str(os.environ.get('AUTOWSGR_OCR_GPU_MODE') == 'cuda'))",
     "print('[Bootstrap] save_backend_screenshots=' + os.environ.get('AUTOWSGR_SAVE_IMAGES', 'false'))",
     'import uvicorn',
     `uvicorn.run('autowsgr.server.main:app', host='127.0.0.1', port=${port})`,

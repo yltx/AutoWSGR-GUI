@@ -86,7 +86,7 @@ View 不负责：
 `ConfigView` 保持设置页 Facade API，内部使用：
 
 - `ConfigAutomationView`：自动出击列表、摘要、剩余次数和战利品计划。
-- `ConfigRuntimeView`：Python、CUDA、后端、ADB、资料库和更新进度。
+- `ConfigRuntimeView`：Python、WebGPU、后端、ADB、资料库和更新进度。
 - `settingSelectWidth.ts`：根据选项文案计算受控宽度。
 
 Controller 仍只面对 `ConfigView`。子 View 不获得 ConfigModel、配置 Gateway 或

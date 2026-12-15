@@ -27,19 +27,11 @@ export {
   installTargetArgs,
 } from './environment';
 
-export {
-  readCudaVersionFile,
-  resolveConfiguredCudaRoot,
-  buildCudaEnvironment,
-  buildBackendRuntimeEnvironment,
-} from './cuda';
-
 export { checkEnvironment } from './envCheck';
 
 export {
   type DependencyInstallPlan,
   installPortablePython,
-  checkForUpdates,
   buildDependencyInstallPlan,
   installDependencies,
 } from './installer';

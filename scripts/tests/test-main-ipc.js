@@ -387,7 +387,7 @@ async function testUserPlanExport() {
 }
 
 /** 验证设置提交 IPC 只委托跨文件事务服务。 */
-function testSettingsCommitDelegation() {
+async function testSettingsCommitDelegation() {
   const settingsIpc = new MemoryIpcRegistrar();
   let receivedRequest = null;
   const expected = {
@@ -396,6 +396,9 @@ function testSettingsCommitDelegation() {
   };
   registerConfigurationIpc(settingsIpc, {
     configuration: {},
+    pythonEnvironment: {
+      checkWebGpu: async () => ({ available: true, device: 'Test GPU' }),
+    },
     settingsCommit: {
       commitAtomic: (request) => {
         receivedRequest = request;
@@ -403,6 +406,9 @@ function testSettingsCommitDelegation() {
       },
     },
   });
+  const check = settingsIpc.handles.get('check-webgpu');
+  assert.deepEqual(await check({}), { available: true, device: 'Test GPU' });
+  assert.equal(settingsIpc.handles.has('validate-cuda-path'), false);
   const handler = settingsIpc.handles.get('commit-gui-settings');
   const request = {
     usersettingsYaml: 'new: yaml\n',
@@ -416,7 +422,7 @@ async function main() {
   await testAdbDeviceQueryFailure();
   await testLocalCombatPlanImport();
   await testUserPlanExport();
-  testSettingsCommitDelegation();
+  await testSettingsCommitDelegation();
 }
 
 main()

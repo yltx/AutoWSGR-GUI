@@ -131,11 +131,13 @@ jobs:
       - name: Install pinned backend dependencies
         shell: pwsh
         run: |
-          uv sync --project AutoWSGR --no-dev
-          uv pip install `
-            --python AutoWSGR/.venv/Scripts/python.exe `
-            "requests>=2.32.5" `
-            "beautifulsoup4>=4.12.0"
+          uv sync --project AutoWSGR --locked --no-dev
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $manifest = Get-Content build/backend-distribution.json -Raw | ConvertFrom-Json
+          $requirements = @($manifest.runtimeRequirements)
+          uv pip install --python AutoWSGR/.venv/Scripts/python.exe @requirements
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv pip check --python AutoWSGR/.venv/Scripts/python.exe
 
       - name: Run stable release gates
         shell: pwsh
@@ -155,11 +157,13 @@ jobs:
           npm run test:event-resources
           npm run test:plan-management-delete
           npm run test:daily-sortie-stats
+          $env:AUTOWSGR_REPO = "${{ github.workspace }}/AutoWSGR"
+          $env:AUTOWSGR_PYTHON = "${{ github.workspace }}/AutoWSGR/.venv/Scripts/python.exe"
+          node scripts/tests/test-backend-runtime.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run test:ship-library-updater
           npm run test:ocr-log-analyzer
           npm run test:map-intel
-          $env:AUTOWSGR_REPO = "${{ github.workspace }}/AutoWSGR"
-          $env:AUTOWSGR_PYTHON = "${{ github.workspace }}/AutoWSGR/.venv/Scripts/python.exe"
           npm run test:api-contract
 
       - name: Build & Package

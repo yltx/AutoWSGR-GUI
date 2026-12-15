@@ -56,7 +56,7 @@ rg -n "目标类名|目标方法|界面文案" src electron scripts
 | 模板 | `TemplateModel.ts` | `controller/template/*`、旧任务组兼容 |
 | IPC 方法 | `src/types/ipc.ts` | preload、Main IPC、IpcAdapter |
 | 后端 API | `src/types/api.ts`、`ApiClient.ts` | Scheduler/Controller、API 契约测试 |
-| Python/CUDA | `electron/pythonEnv/` | Environment Service、BackendRuntimeContract |
+| Python/WebGPU | `electron/pythonEnv/` | Environment Service、BackendRuntimeContract |
 | ADB/模拟器 | `AdbService.ts`、`emulatorDetect.ts` | DeviceIpc、设置页 |
 | 迁移 | `UserDataMigrationService.ts` / `LegacyPlanMigration.ts` | MigrationStateStore、fixtures |
 | GUI 更新 | `UpdaterIpc.ts`、`GuiUpdatePolicy.ts` | Installer、state store、main lifecycle |
@@ -147,7 +147,7 @@ git diff -- <affected paths>
 | preload/IPC | `npm run test:main-ipc` |
 | 迁移 | `npm run test:migrations` |
 | 后端请求/DTO | `npm run test:api-contract` |
-| Python/CUDA/后端来源 | `npm run test:python-environment` |
+| Python/WebGPU/后端来源 | `npm run test:python-environment` |
 | 打包资源 | `npm run pack`、`npm run test:release-package` |
 
 专项测试通过不代表构建门禁可以省略。涉及用户交互时还要运行 Electron 做实际
@@ -170,7 +170,7 @@ git diff -- <affected paths>
 - `PlanModel.rawRoot` 和 Main Codec 保留未知 YAML 字段。
 - 普通舰队与决战草稿独立。
 - candidate-only 不提升第一候选为主选。
-- 舰种使用 22 canonical code，导巡为 `KP/kp`。
+- 舰种代码和中文标签取自 AutoWSGR 的 `ShipType`。大巡为 `CBG/cbg`，导战为 `BBG/bbg`，防战为 `BG/bg`。
 - 调度用 `logicalId` 管理整个逻辑任务。
 - 未到终点或战果不足不减少轮次。
 - 自动战役固定每日 8 次正常结算。

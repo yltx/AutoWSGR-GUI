@@ -17,9 +17,10 @@ const { testCombatPlanServices } = require('./main-services/test-combat-plan');
 const { testPlanExportService } = require('./main-services/test-plan-export');
 const {
   testBackendShipNamesPath,
+  testManagedOcrMigration,
   testPythonEnvironmentService,
   testAdbService,
-  testCudaEnvironmentService,
+  testWebGpuEnvironment,
 } = require('./main-services/test-environment-and-device');
 const {
   testShipLibraryService,
@@ -38,13 +39,14 @@ async function main() {
   testGuiConfigurationService();
   testGuiSettingsCommitService();
   testBackendShipNamesPath();
+  await testManagedOcrMigration();
   await testPythonEnvironmentService();
   testAtomicFileStore();
   testTeamPlanServices();
   testCombatPlanServices();
   await testPlanExportService();
   await testAdbService();
-  await testCudaEnvironmentService();
+  await testWebGpuEnvironment();
   testShipLibraryService();
   testShipNameSynchronizer();
   await testShipLibraryUpdater();

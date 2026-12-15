@@ -30,7 +30,6 @@ const {
   ShipLibraryService,
   ShipLibraryUpdater,
   AdbService,
-  CudaEnvironmentService,
   GuiConfigurationService,
   GuiSettingsCommitService,
   PythonEnvironmentService,
@@ -257,7 +256,6 @@ function testGuiConfigurationService() {
     clearPythonCache: () => {
       clearPythonCacheCalls += 1;
     },
-    normalizeCudaPath: candidate => candidate.replaceAll('/', '\\'),
     environmentPort: () => environmentPort.value,
   });
 
@@ -298,7 +296,6 @@ function testGuiConfigurationService() {
     ),
     {
       clearPythonCache: () => {},
-      normalizeCudaPath: candidate => candidate,
       defaultAllowTestUpdates: () => true,
     },
   );
@@ -320,15 +317,13 @@ function testGuiConfigurationService() {
   assert.equal(service.backendRepoPath(), '');
 
   assert.equal(service.ocrGpuMode(), 'auto');
-  service.setOcrGpuMode('cuda');
-  assert.equal(service.ocrGpuMode(), 'cuda');
+  store.write({ ocr_gpu_mode: 'cuda', cuda_path: 'legacy-path' });
+  assert.equal(service.ocrGpuMode(), 'auto');
+  assert.equal(store.read().ocr_gpu_mode, 'cuda');
+  service.setOcrGpuMode('cpu');
+  assert.equal(service.ocrGpuMode(), 'cpu');
   service.setOcrGpuMode('invalid');
   assert.equal(service.ocrGpuMode(), 'auto');
-
-  service.setCudaPath('  C:/CUDA/v12.8  ');
-  assert.equal(service.cudaPath(), 'C:\\CUDA\\v12.8');
-  service.setCudaPath(null);
-  assert.equal(service.cudaPath(), '');
 
   assert.equal(service.saveBackendScreenshots(), false);
   service.setSaveBackendScreenshots(true);
@@ -614,7 +609,7 @@ function testGuiConfigurationService() {
     backend_startup_mode: 'managed',
     backend_repo_path: '',
     ocr_gpu_mode: 'auto',
-    cuda_path: '',
+    cuda_path: 'legacy-path',
     save_backend_screenshots: false,
     automation: {
       expeditionInterval: 120,
@@ -648,8 +643,7 @@ function testGuiConfigurationService() {
     backendPort: 19438,
     backendStartupMode: 'external',
     backendRepoPath: '  C:\\AutoWSGR  ',
-    ocrGpuMode: 'cuda',
-    cudaPath: ' C:/CUDA/v12.8 ',
+    ocrGpuMode: 'cpu',
     saveBackendScreenshots: true,
     pythonPath: 'C:\\Python313\\python.exe',
     windowPreferences: {
@@ -688,8 +682,8 @@ function testGuiConfigurationService() {
     'external',
   );
   assert.equal(committedSettings.backend_repo_path, 'C:\\AutoWSGR');
-  assert.equal(committedSettings.ocr_gpu_mode, 'cuda');
-  assert.equal(committedSettings.cuda_path, 'C:\\CUDA\\v12.8');
+  assert.equal(committedSettings.ocr_gpu_mode, 'cpu');
+  assert.equal(committedSettings.cuda_path, 'legacy-path');
   assert.equal(committedSettings.save_backend_screenshots, true);
   assert.equal(
     committedSettings.python_path,
