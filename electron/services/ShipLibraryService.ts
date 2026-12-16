@@ -6,11 +6,12 @@ import * as path from 'path';
 import { pathToFileURL } from 'url';
 import { AppPaths } from './AppPaths';
 
-const NATIVE_SHIP_TYPE_SCHEMA_VERSION = 3;
-const BACKEND_CANONICAL_SHIP_TYPE_SCHEMA_VERSION = 4;
+const LEGACY_NATIVE_SCHEMA_VERSION = 3;
+const CAV_SCHEMA_VERSION = 4;
+const VESSEL_TABLE_SCHEMA_VERSION = 5;
 const LEGACY_SHIP_LIBRARY_TYPE_CODES: Readonly<Record<string, string>> =
   Object.freeze({
-    cbg: 'bg',
+    bbgaa: 'bg',
     cg: 'kp',
     cgaa: 'cg',
     ddg: 'asdg',
@@ -249,7 +250,7 @@ export class ShipLibraryService {
   }
 
   /**
-   * schema 2 及更早版本使用 Wiki 旧舰种代码，schema 3 仍保留 CF。
+   * schema 1/2 使用百科数据库代码，3/4 使用旧 Native 代码，5 起使用主仓舰种表。
    * 只在资料库读取边界转换，不把源代码加入编队 API 的允许集合。
    */
   private normalizeLegacyShipTypeCode(
@@ -257,13 +258,13 @@ export class ShipLibraryService {
     schemaVersion: number,
   ): string {
     let code = value.trim().toLowerCase();
-    if (schemaVersion < NATIVE_SHIP_TYPE_SCHEMA_VERSION) {
+    if (schemaVersion < LEGACY_NATIVE_SCHEMA_VERSION) {
       code = LEGACY_SHIP_LIBRARY_TYPE_CODES[code] ?? code;
+    } else if (schemaVersion < VESSEL_TABLE_SCHEMA_VERSION) {
+      if (code === 'bg') return 'cbg';
+      if (code === 'aabg') return 'bg';
     }
-    if (
-      schemaVersion < BACKEND_CANONICAL_SHIP_TYPE_SCHEMA_VERSION
-      && code === 'cf'
-    ) {
+    if (schemaVersion < CAV_SCHEMA_VERSION && code === 'cf') {
       return 'cav';
     }
     return code;
@@ -291,7 +292,7 @@ export class ShipLibraryService {
       ? { ...value as Record<string, unknown> }
       : {};
     if (
-      schemaVersion >= BACKEND_CANONICAL_SHIP_TYPE_SCHEMA_VERSION
+      schemaVersion >= VESSEL_TABLE_SCHEMA_VERSION
       || !labels.ship_types
       || typeof labels.ship_types !== 'object'
       || Array.isArray(labels.ship_types)
@@ -323,7 +324,7 @@ export class ShipLibraryService {
     const groups = value && typeof value === 'object' && !Array.isArray(value)
       ? value as Record<string, unknown>
       : {};
-    if (schemaVersion >= BACKEND_CANONICAL_SHIP_TYPE_SCHEMA_VERSION) {
+    if (schemaVersion >= VESSEL_TABLE_SCHEMA_VERSION) {
       return groups;
     }
     const normalize = (entry: unknown): unknown => {

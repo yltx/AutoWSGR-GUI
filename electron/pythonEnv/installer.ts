@@ -6,9 +6,10 @@ import * as fs from 'fs';
 import { exec, spawn } from 'child_process';
 import { promisify } from 'util';
 import { getCtx, setCachedPythonCmd } from './context';
-import { findPython } from './finder';
-import { ensurePthFile, pipEnv, ensurePip, ensureSslCertForPython } from './utils';
-import { ENV_READY_MARKER } from './envCheck';
+import { ensurePthFile, ensurePip, ensureSslCertForPython } from './utils';
+import { buildAutoUpdateDeps, ENV_READY_MARKER } from './envCheck';
+import { hasLegacyOcrPackages } from './managedSite';
+import { autoUpdateAutowsgr } from './updater';
 import {
   buildPythonProcessEnv,
   installTargetArgs,
@@ -17,7 +18,6 @@ import {
 } from './environment';
 import {
   BACKEND_RUNTIME_REQUIREMENTS,
-  SHIP_LIBRARY_REQUIREMENTS,
 } from './dependencies';
 import { MANAGED_AUTOWSGR_REQUIREMENT } from './backendRequirement';
 
@@ -121,54 +121,6 @@ async function downloadPortablePython(): Promise<{ success: boolean }> {
   return { success: true };
 }
 
-// 更新检查
-
-interface UpdateCheckResult {
-  gitAvailable: boolean;
-  hasUpdates: boolean;
-  currentBranch: string;
-  behindCount: number;
-  remoteUrl: string;
-}
-
-/** 比较本地与 PyPI 的 autowsgr 版本。 */
-export async function checkForUpdates(): Promise<UpdateCheckResult> {
-  const result: UpdateCheckResult = {
-    gitAvailable: false,
-    hasUpdates: false,
-    currentBranch: '',
-    behindCount: 0,
-    remoteUrl: 'https://pypi.org/project/autowsgr/',
-  };
-
-  const pythonCmd = await findPython();
-  if (!pythonCmd) return result;
-
-  result.gitAvailable = true; // 复用字段表示可检查更新。
-
-  try {
-    // 获取已安装版本。
-    const { stdout: localVer } = await execAsync(
-      `"${pythonCmd}" -c "import autowsgr; print(autowsgr.__version__)"`,
-      { windowsHide: true, env: pipEnv() },
-    );
-    result.currentBranch = localVer.trim(); // 复用字段保存当前版本。
-
-    // 获取 PyPI 最新版本。
-    const { stdout: pipOut } = await execAsync(
-      `"${pythonCmd}" -m pip index versions autowsgr`,
-      { windowsHide: true, timeout: 15000, env: pipEnv() },
-    );
-    const m = pipOut.match(/LATEST:\s*(\S+)/i) || pipOut.match(/versions:\s*(\S+)/i);
-    if (m) {
-      const latestVer = m[1].replace(/,$/,'');
-      result.hasUpdates = latestVer !== result.currentBranch;
-    }
-  } catch { /* 检查失败时返回默认结果。 */ }
-
-  return result;
-}
-
 // 依赖安装与更新
 
 export interface DependencyInstallPlan {
@@ -189,20 +141,18 @@ export function buildDependencyInstallPlan(
       '--upgrade',
       ...targetArgs,
       'setuptools',
-      'hatchling',
+      'hatchling>=1.27',
       'hatch-vcs',
     ],
     toolArgs: [
       '-m', 'pip', 'install',
       '--upgrade',
       ...targetArgs,
-      ...SHIP_LIBRARY_REQUIREMENTS,
       ...BACKEND_RUNTIME_REQUIREMENTS,
     ],
     backendArgs: [
       '-m', 'pip', 'install',
       '--upgrade',
-      '--no-build-isolation',
       ...targetArgs,
       backendRequirement,
     ],
@@ -234,6 +184,14 @@ export async function installDependencies(pythonCmd: string): Promise<{ success:
   const certFile = await ensureSslCertForPython(pythonCmd);
   if (certFile) ctx.sendProgress(`TLS 证书已就绪: ${certFile}`);
   else ctx.sendProgress('WARNING 未检测到 TLS 根证书，后续联网操作可能失败');
+
+  // 手动修复与自动更新共用迁移路径，防止两份 OpenCV 再次覆盖 cv2。
+  if (environment.startupMode === 'managed' && hasLegacyOcrPackages(environment.localSite)) {
+    const version = await autoUpdateAutowsgr(pythonCmd, buildAutoUpdateDeps(), true);
+    return version
+      ? { success: true, output: 'AutoWSGR ' + version }
+      : { success: false, output: '旧 OCR 环境迁移失败，请查看安装日志' };
+  }
 
   // 确保 pip 可用。
   if (!(await ensurePip(pythonCmd))) {

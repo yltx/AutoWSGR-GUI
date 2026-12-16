@@ -86,7 +86,7 @@ GUI 负责配置、编辑和管理 YAML，并通过 HTTP 与 WebSocket 连接 Au
 
 - 全局操作延迟。
 - 手动安全强化。策略继续保存但不加入 Scheduler；可扫描只读库存并生成 occurrence 收益预览，界面不提供执行入口。
-- OCR 下载源、加速模式、CUDA 路径和硬件识别。
+- 内置 FastOCR 文字识别、舰名匹配规则和 WSG-NCC 舰卡识别加速。
 - 舰名匹配置信度、系统舰名规则、自定义舰名映射和识别纠错规则。
 - 舰队、船坞、维修、解装及自定义作战方案目录等后端配置。
 
@@ -123,6 +123,17 @@ GUI 负责配置、编辑和管理 YAML，并通过 HTTP 与 WebSocket 连接 Au
 安装包不预装 `python/site-packages`。首次使用 `managed` 模式时需要联网安装 GUI
 锁定提交的 AutoWSGR 及其依赖，准备时间受网络影响。离线使用或联调后端源码时，
 应在设置页选择 `external` 模式并指定已有 AutoWSGR 仓库和 Python 环境。
+
+文字识别使用后端内置的 PP-OCRv6-small，在 CPU 上运行，无需下载模型或配置显卡。
+「识别设置」中的加速选项只影响 WSG-NCC 舰卡识别。自动模式尝试 WebGPU，初始化失败
+时回退到 CPU。可以点「检测 WebGPU」查看已保存的 Python 环境能否创建设备。
+
+从使用 EasyOCR 或双 OpenCV 的版本升级时，先退出旧后端，为新依赖预留磁盘空间。
+首次启动会在旁边安装并验证新环境，成功后将原目录保留在
+`python/site-packages.previous-*`。失败时请检查网络和可用空间，再重新启动 GUI。
+不要手动卸载其中一个 OpenCV 包，它们共享 `cv2` 文件。
+如果出现 cv2 导入错误，在 managed 模式下重新检查环境，GUI 会修复并复核 headless 包。
+外部 Python 环境由用户维护，建议为新版后端使用单独的虚拟环境。
 
 遇到环境问题时，可以运行 `debug_deps.bat` 生成诊断信息。
 

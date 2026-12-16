@@ -31,7 +31,6 @@ const {
   ShipLibraryUpdater,
   ShipNameSynchronizer,
   AdbService,
-  CudaEnvironmentService,
   GuiConfigurationService,
   PythonEnvironmentService,
   temporaryDirectory,
@@ -218,20 +217,20 @@ function testShipLibraryService() {
   const normalizedLegacyManifest = service.getManifest();
   assert.deepEqual(
     normalizedLegacyManifest.ships.map(ship => ship.ship_type),
-    ['kp', 'cg', 'bg', 'asdg', 'aadg', 'cav'],
+    ['kp', 'cg', 'cbg', 'asdg', 'aadg', 'cav'],
   );
   assert.deepEqual(normalizedLegacyManifest.labels.ship_types, {
     cav: '航空巡洋舰',
     kp: '反舰导弹巡洋舰',
     cg: '防空导弹巡洋舰',
-    bg: '导弹大型巡洋舰',
+    cbg: '导弹大型巡洋舰',
     asdg: '反舰导弹驱逐舰',
     aadg: '防空导弹驱逐舰',
   });
   assert.deepEqual(normalizedLegacyManifest.typeGroups, {
     size_classes: {
       medium: ['cav', 'kp', 'cg'],
-      large: ['bg'],
+      large: ['cbg'],
       small: ['asdg', 'aadg'],
     },
   });
@@ -283,6 +282,35 @@ function testShipLibraryService() {
       medium: ['cav', 'cg'],
     },
   });
+
+  for (const version of [2, 3, 4, 5]) {
+    const codes = version === 2
+      ? ['cbg', 'bbg', 'bbgaa']
+      : version < 5 ? ['bg', 'bbg', 'aabg'] : ['cbg', 'bbg', 'bg'];
+    const data = {
+      schema_version: version,
+      labels: {
+        ship_types: {
+          [codes[0]]: '大巡',
+          [codes[1]]: '导战',
+          [codes[2]]: '防战',
+        },
+      },
+      type_groups: { size_classes: { large: codes } },
+      ships: codes.map((ship_type, id) => ({ id, ship_type })),
+    };
+    fs.writeFileSync(userManifestPath, JSON.stringify(data), 'utf8');
+    const normalized = service.getManifest();
+    assert.deepEqual(
+      normalized.ships.map(ship => ship.ship_type),
+      ['cbg', 'bbg', 'bg'],
+    );
+    assert.deepEqual(normalized.labels.ship_types, {
+      cbg: '大巡', bbg: '导战', bg: '防战',
+    });
+    assert.deepEqual(normalized.typeGroups.size_classes.large, ['cbg', 'bbg', 'bg']);
+    assert.equal(fs.readFileSync(userManifestPath, 'utf8'), JSON.stringify(data));
+  }
 
   fs.writeFileSync(
     userManifestPath,

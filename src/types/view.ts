@@ -56,13 +56,10 @@ export interface ConfigViewObject {
   backendPort: number;
   backendStartupMode: 'managed' | 'external';
   backendRepoPath: string;
-  ocrGpuMode: 'auto' | 'cpu' | 'cuda';
-  ocrMirror: 'origin' | 'github' | 'tencent' | 'modelscope';
-  enhancedShipOcr: boolean;
+  ocrGpuMode: 'auto' | 'cpu';
   ocrConfidence: number;
   shipNameAliasesText: string;
   shipNameCorrectionsText: string;
-  cudaPath: string;
   saveBackendScreenshots: boolean;
   pythonPath: string;
   defaultWindowWidth: number;

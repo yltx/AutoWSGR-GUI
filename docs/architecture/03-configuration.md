@@ -8,7 +8,7 @@
 | 存储 | 责任 | 所有者 |
 |---|---|---|
 | `userData/usersettings.yaml` | AutoWSGR 业务配置：模拟器、账号、日常自动化 | `ConfigModel` + 安全文件 IPC |
-| `userData/gui_settings.json` | GUI、窗口、Python、CUDA、后端模式、更新和 GUI 自动化 | Main 配置 Service |
+| `userData/gui_settings.json` | GUI、窗口、Python、WebGPU、后端模式、更新和 GUI 自动化 | Main 配置 Service |
 | Renderer `localStorage` | 主题、调试、Cron/额度等轻量可恢复状态 | `StorageAdapter` 和对应 Model |
 
 不能把三者合并成一个配置源，也不能让 Renderer 直接用 Node 文件 API。
@@ -60,7 +60,6 @@ update_mode
 backend_startup_mode
 backend_repo_path
 ocr_gpu_mode
-cuda_path
 save_backend_screenshots
 window
 automation
@@ -71,6 +70,11 @@ legacy_decisive_automation
 `GuiSettingsStore` 是 JSON 存储入口，写入时顶层浅合并，保留调用方未更新的未知
 顶层字段。字段默认、类型、边界和旧字段升级由
 `GuiConfigurationService` 负责。
+
+识别设置保留旧键 `ocr_gpu_mode`。显式 `cpu` 关闭 WSG-NCC 硬件加速，
+旧 `cuda` 按 `auto` 读取。旧 `cuda_path`、
+`ocr.mirror` 和 `ocr.enhanced_ship_ocr` 随原配置保留，新配置不再生成这些键。
+GUI 通过进程环境变量控制舰卡加速，保存设置不会改写后端命令行使用的 `ocr.gpu`。
 
 `automation` 当前包含：
 
@@ -148,7 +152,7 @@ preload 中的启动配置 getter 使用 `sendSync`，Main 必须使用 `ipcMain
 - 应用版本
 - 后端端口和启动模式
 - Python 路径
-- OCR GPU/CUDA
+- WSG-NCC 舰卡加速和 WebGPU 检测
 - 截图保存
 - 更新模式
 - 窗口偏好
@@ -164,7 +168,7 @@ preload 中的启动配置 getter 使用 `sendSync`，Main 必须使用 `ipcMain
 | 模块 | 局部责任 |
 |---|---|
 | `ConfigAutomationView` | 自动出击摘要、剩余次数、舰队显示和战利品计划选择 |
-| `ConfigRuntimeView` | Python/CUDA/Backend/ADB/资料库状态、按钮 loading、更新进度 |
+| `ConfigRuntimeView` | Python/WebGPU/Backend/ADB/资料库状态、按钮 loading、更新进度 |
 | `settingSelectWidth.ts` | 根据选项文案设置受控分级宽度 |
 
 子 View 只持有表单和视觉状态。环境检测、持久化、默认值、调度同步和业务校验仍

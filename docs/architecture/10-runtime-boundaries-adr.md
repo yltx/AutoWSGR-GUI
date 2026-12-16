@@ -126,7 +126,7 @@ managed 和 external 使用唯一明确 AutoWSGR 来源。启动前检查：
 - 实际 import 路径。
 - OCR GPU 和截图环境变量行为。
 - `autowsgr.server.main:app` 的 ASGI 能力。
-- Python 3.12/3.13、依赖和 CUDA。
+- Python 3.12/3.13、依赖和 WebGPU。
 
 不满足时直接失败，不回退到另一后端来源。
 

@@ -1,5 +1,5 @@
 /**
- * Python、ADB 和 CUDA 环境服务测试。
+ * Python、ADB 和 WebGPU 环境服务测试。
  *
  * 复用同一隔离临时目录，不读取或修改真实用户数据。
  */
@@ -30,7 +30,6 @@ const {
   ShipLibraryService,
   ShipLibraryUpdater,
   AdbService,
-  CudaEnvironmentService,
   GuiConfigurationService,
   PythonEnvironmentService,
   temporaryDirectory,
@@ -44,8 +43,66 @@ const {
 );
 const {
   backendShipNamesPath,
+  MANAGED_AUTOWSGR_REQUIREMENT,
   initPythonEnv,
 } = require('../../../dist/electron/pythonEnv/index.js');
+
+const {
+  hasLegacyOcrPackages,
+  hasPinnedManagedBackend,
+  migrateManagedSite,
+} = require('../../../dist/electron/pythonEnv/managedSite.js');
+
+/** 旧依赖只在验证通过后移出搜索路径，验证或目录切换失败时保留原安装。 */
+async function testManagedOcrMigration() {
+  const app = path.join(temporaryDirectory, 'legacy-app');
+  const root = path.join(app, 'python');
+  const site = path.join(root, 'site-packages');
+  const legacy = path.join(site, 'opencv_python-4.10.0.dist-info');
+  fs.mkdirSync(legacy, { recursive: true });
+  fs.writeFileSync(path.join(site, 'user-module.py'), 'old');
+  assert.equal(hasLegacyOcrPackages(site), true);
+  assert.equal(hasPinnedManagedBackend(site), false);
+  const migrate = prepare => migrateManagedSite(app, site, prepare, () => {});
+  await assert.rejects(migrate(async stage => {
+    fs.writeFileSync(path.join(stage, 'incomplete'), '');
+    throw new Error('probe failed');
+  }), /probe failed/);
+  assert.deepEqual(fs.readdirSync(root), ['site-packages']);
+  assert.equal(fs.existsSync(legacy), true);
+  await assert.rejects(migrate(async stage => {
+    // 模拟验证后无法将新目录移入目标位置。
+    fs.rmdirSync(stage);
+    return 'test';
+  }), { code: 'ENOENT' });
+  assert.equal(fs.existsSync(legacy), true);
+  await assert.rejects(
+    migrateManagedSite(app, root, async () => 'wrong', () => {}),
+    /非 GUI 自管/,
+  );
+  const version = await migrate(async stage => {
+    fs.mkdirSync(path.join(stage, 'opencv_python_headless-5.1.0.dist-info'));
+    const dist = path.join(stage, 'autowsgr-2.3.1.dist-info');
+    fs.mkdirSync(dist);
+    const url = path.join(dist, 'direct_url.json');
+    fs.writeFileSync(url, JSON.stringify({ url: 'file:///older-2.3.1.whl' }));
+    assert.equal(hasPinnedManagedBackend(stage), false);
+    fs.writeFileSync(url, JSON.stringify({ url: MANAGED_AUTOWSGR_REQUIREMENT }));
+    assert.equal(hasPinnedManagedBackend(stage), true);
+    return '2.3.1';
+  });
+  assert.equal(version, '2.3.1');
+  assert.equal(hasLegacyOcrPackages(site), false);
+  assert.equal(hasPinnedManagedBackend(site), true);
+  const backup = fs.readdirSync(root).find(name => name.startsWith('site-packages.previous-'));
+  assert.equal(fs.readFileSync(path.join(root, backup, 'user-module.py'), 'utf8'), 'old');
+  for (const name of ['torch', 'torchvision', 'easyocr-1.7.2.dist-info']) {
+    const entry = path.join(site, name);
+    fs.mkdirSync(entry);
+    assert.equal(hasLegacyOcrPackages(site), true);
+    fs.rmdirSync(entry);
+  }
+}
 
 /** 验证 managed 和 external 模式使用各自后端的舰名库。 */
 function testBackendShipNamesPath() {
@@ -349,41 +406,7 @@ async function testAdbService() {
   });
 }
 
-/** 验证 CUDA 路径说明和实际 PyTorch 检测保持既有语义。 */
-async function testCudaEnvironmentService() {
-  const cudaRoot = path.join(
-    temporaryDirectory,
-    'cuda',
-    'CUDA-v12.4',
-  );
-  const cudaBin = path.join(cudaRoot, 'bin');
-  const runtimeDirectory = path.join(
-    temporaryDirectory,
-    'cuda-runtime',
-  );
-  const invalidDirectory = path.join(
-    temporaryDirectory,
-    'cuda-invalid',
-  );
-  fs.mkdirSync(cudaBin, { recursive: true });
-  fs.mkdirSync(runtimeDirectory, { recursive: true });
-  fs.mkdirSync(invalidDirectory, { recursive: true });
-  fs.writeFileSync(path.join(cudaBin, 'nvcc.exe'), 'nvcc', 'utf8');
-  fs.writeFileSync(
-    path.join(cudaRoot, 'version.json'),
-    JSON.stringify({ cuda: { version: '12.4' } }),
-    'utf8',
-  );
-  fs.writeFileSync(
-    path.join(runtimeDirectory, 'cudart64_121.dll'),
-    'cudart',
-    'utf8',
-  );
-  fs.writeFileSync(
-    path.join(runtimeDirectory, 'cublas64_12.dll'),
-    'cublas',
-    'utf8',
-  );
+async function testWebGpuEnvironment() {
   const contractEnvironment = {
     pythonCmd: 'python.exe',
     startupMode: 'external',
@@ -395,233 +418,51 @@ async function testCudaEnvironmentService() {
   };
   const runtimeSettings = applyBackendRuntimeSettings(
     { PYTHONPATH: 'shared-python-path' },
-    { ocrGpuMode: 'cpu', wsgNccGpu: false, saveImages: false },
+    { wsgNccGpu: false, saveImages: false },
   );
   assert.equal(runtimeSettings.PYTHONPATH, 'shared-python-path');
   assert.equal(runtimeSettings.AUTOWSGR_OCR_GPU_MODE, 'cpu');
-  assert.equal(runtimeSettings.AUTOWSGR_WSG_NCC_GPU, 'false');
+  assert.equal(runtimeSettings.AUTOWSGR_WSG_NCC_GPU, undefined);
   assert.equal(runtimeSettings.AUTOWSGR_SAVE_IMAGES, 'false');
   const capabilityProbe = buildBackendCapabilityProbe(
     contractEnvironment,
   );
-  assert.match(capabilityProbe, /gui-runtime-env-v1/);
+  assert.match(capabilityProbe, /gui-runtime-env-v2/);
   assert.match(capabilityProbe, /AUTOWSGR_SAVE_IMAGES/);
   assert.match(capabilityProbe, /AUTOWSGR_OCR_GPU_MODE/);
   const backendBootstrap = buildBackendBootstrap(
     contractEnvironment,
     16710,
   );
-  assert.match(backendBootstrap, /AUTOWSGR_WSG_NCC_GPU/);
+  assert.match(backendBootstrap, /FastOCR=CPU, WSG-NCC WebGPU/);
   assert.match(backendBootstrap, /port=16710/);
   assert.doesNotMatch(backendBootstrap, /__func__|_patched_|_image_dir/);
 
-  let findPythonCalls = 0;
-  const noPython = new CudaEnvironmentService({
-    findPython: async () => {
-      findPythonCalls += 1;
-      return null;
-    },
-    buildRuntimeEnvironment: () => {
-      throw new Error('must not build runtime environment');
-    },
-    execute: async () => {
-      throw new Error('must not execute');
-    },
-  });
-  assert.deepEqual(noPython.validatePath(''), {
-    valid: false,
-    path: '',
-    version: null,
-    error: '路径为空',
-  });
-  const missingDirectory = path.join(
-    temporaryDirectory,
-    'missing-cuda',
-  );
-  assert.deepEqual(noPython.validatePath(missingDirectory), {
-    valid: false,
-    path: path.resolve(missingDirectory),
-    version: null,
-    error: '目录不存在',
-  });
-  assert.deepEqual(noPython.validatePath(invalidDirectory), {
-    valid: false,
-    path: path.resolve(invalidDirectory),
-    version: null,
-    error: '未找到 CUDA Toolkit（bin\\nvcc.exe）或 PyTorch CUDA Runtime DLL',
-  });
-  assert.equal(noPython.normalizePath(cudaBin), cudaRoot);
-  assert.deepEqual(noPython.validatePath(cudaRoot), {
-    valid: true,
-    path: cudaRoot,
-    version: '12.4',
-    kind: 'toolkit',
-  });
-  assert.deepEqual(noPython.validatePath(runtimeDirectory), {
-    valid: true,
-    path: runtimeDirectory,
-    version: '12.1',
-    kind: 'runtime',
-  });
-  assert.deepEqual(await noPython.detect(cudaRoot), {
-    valid: false,
-    path: cudaRoot,
-    version: '12.4',
-    kind: 'toolkit',
-    error: '未找到可用的 Python 3.12 或 3.13',
-  });
-  assert.equal(findPythonCalls, 1);
-  assert.deepEqual(await noPython.detect(invalidDirectory), {
-    valid: false,
-    path: invalidDirectory,
-    version: null,
-    error: '未找到 CUDA Toolkit（bin\\nvcc.exe）或 PyTorch CUDA Runtime DLL',
-  });
-  assert.equal(findPythonCalls, 1);
-
-  let commandCall = null;
-  const runtimeEnvironmentCalls = [];
-  const buildRuntimeEnvironment = (
-    pythonCommand,
-    configuredCudaRoot,
-  ) => {
-    runtimeEnvironmentCalls.push({
-      pythonCommand,
-      configuredCudaRoot,
-    });
-    const cudaDirectory = configuredCudaRoot
-      ? (
-          fs.existsSync(path.join(configuredCudaRoot, 'bin'))
-            ? path.join(configuredCudaRoot, 'bin')
-            : configuredCudaRoot
-        )
-      : null;
-    return {
-      PATH: [
-        ...(cudaDirectory ? [cudaDirectory] : []),
-        'base-path',
-      ].join(path.delimiter),
-      PYTHONPATH: 'shared-python-path',
-      PYTHONUSERBASE: 'shared-python-user-base',
-      ...(configuredCudaRoot
-        ? {
-            CUDA_PATH: configuredCudaRoot,
-            CUDA_HOME: configuredCudaRoot,
-          }
-        : {}),
-    };
-  };
-  const detected = new CudaEnvironmentService({
-    findPython: async () => 'python.exe',
-    buildRuntimeEnvironment,
-    execute: async (executable, args, options) => {
-      commandCall = { executable, args, options };
-      return {
-        stdout: [
-          'diagnostic',
-          JSON.stringify({
-            available: true,
-            torch_version: '2.5.1',
-            cuda_version: '12.4',
-            device: 'Test GPU',
-          }),
-        ].join('\n'),
-      };
-    },
-  });
-  assert.deepEqual(await detected.detect(cudaRoot), {
-    valid: true,
-    path: cudaRoot,
-    version: '12.4',
-    kind: 'toolkit',
-    torchVersion: '2.5.1',
-    device: 'Test GPU',
-  });
-  assert.equal(commandCall.executable, 'python.exe');
-  assert.equal(commandCall.args[0], '-c');
-  assert.match(commandCall.args[1], /torch\.cuda\.is_available/);
-  assert.equal(commandCall.options.windowsHide, true);
-  assert.equal(commandCall.options.timeout, 20000);
-  assert.equal(commandCall.options.encoding, 'utf8');
-  assert.equal(commandCall.options.env.CUDA_PATH, cudaRoot);
-  assert.equal(commandCall.options.env.CUDA_HOME, cudaRoot);
-  assert.equal(
-    commandCall.options.env.PYTHONPATH,
-    'shared-python-path',
-  );
-  assert.equal(
-    commandCall.options.env.PYTHONUSERBASE,
-    'shared-python-user-base',
-  );
-  assert.equal(
-    commandCall.options.env.PATH.split(path.delimiter)[0],
-    cudaBin,
-  );
-  assert.deepEqual(runtimeEnvironmentCalls[0], {
-    pythonCommand: 'python.exe',
-    configuredCudaRoot: cudaRoot,
+  const noPython = new PythonEnvironmentService({ findPython: async () => null });
+  assert.deepEqual(await noPython.checkWebGpu(), {
+    available: false,
+    error: '找不到 Python',
   });
 
-  const unavailable = new CudaEnvironmentService({
-    findPython: async () => 'python.exe',
-    buildRuntimeEnvironment,
-    execute: async () => ({
-      stdout: JSON.stringify({
-        available: false,
-        torch_version: '2.5.1',
-        cuda_version: null,
-      }),
-    }),
-  });
-  assert.deepEqual(await unavailable.detect(''), {
-    valid: false,
-    path: '',
-    version: null,
-    kind: undefined,
-    torchVersion: '2.5.1',
-    device: null,
-    error: 'PyTorch 2.5.1 未检测到可用 CUDA',
-  });
-
-  const importFailure = new CudaEnvironmentService({
-    findPython: async () => 'python.exe',
-    buildRuntimeEnvironment,
-    execute: async () => ({
-      stdout: JSON.stringify({
-        available: false,
-        error: 'No module named torch',
-      }),
-    }),
-  });
-  assert.deepEqual(await importFailure.detect(''), {
-    valid: false,
-    path: '',
-    version: null,
-    kind: undefined,
-    torchVersion: null,
-    device: null,
-    error: 'PyTorch 检测失败：No module named torch',
-  });
-
-  const executionFailure = new CudaEnvironmentService({
-    findPython: async () => 'python.exe',
-    buildRuntimeEnvironment,
-    execute: async () => {
-      throw new Error('execution failed');
-    },
-  });
-  assert.deepEqual(await executionFailure.detect(runtimeDirectory), {
-    valid: false,
-    path: runtimeDirectory,
-    version: '12.1',
-    kind: 'runtime',
-    error: '硬件检测失败：execution failed',
-  });
+  const detect = probeWebGpu => new PythonEnvironmentService({
+    findPython: async () => 'selected-python',
+    probeWebGpu,
+  }).checkWebGpu();
+  assert.deepEqual(await detect(async python => {
+    assert.equal(python, 'selected-python');
+    return 'Test GPU';
+  }), { available: true, device: 'Test GPU' });
+  for (const reason of ['没有可用适配器', '仅检测到软件适配器', '加载失败']) {
+    assert.deepEqual(await detect(async () => {
+      throw new Error('Traceback\n' + reason);
+    }), { available: false, error: reason });
+  }
 }
 
 module.exports = {
   testBackendShipNamesPath,
+  testManagedOcrMigration,
   testPythonEnvironmentService,
   testAdbService,
-  testCudaEnvironmentService,
+  testWebGpuEnvironment,
 };

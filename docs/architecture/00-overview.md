@@ -62,7 +62,7 @@ flowchart TB
 | Preload | `electron/preload.ts` | 唯一 `window.electronBridge` 暴露点 |
 | Main IPC | `electron/ipc/` | 校验输入、保持通道契约、调用 Service |
 | Main Service | `electron/services/` | 文件、配置、计划、迁移、更新和进程业务 |
-| Python 环境 | `electron/pythonEnv/` | 解释器、依赖、后端来源和 CUDA 环境 |
+| Python 环境 | `electron/pythonEnv/` | 解释器、依赖、后端来源和舰卡加速环境 |
 | Main 组合根 | `electron/main.ts` | 装配依赖、注册 IPC、编排主进程生命周期 |
 
 标准 Renderer 数据流：
@@ -122,7 +122,7 @@ AutoWSGR-GUI/
 | 数据 | 权威位置 |
 |---|---|
 | AutoWSGR 业务配置 | `userData/usersettings.yaml` |
-| GUI、窗口、Python、CUDA、自动化 | `userData/gui_settings.json` |
+| GUI、窗口、Python、WebGPU、自动化 | `userData/gui_settings.json` |
 | 用户作战计划 | `userData/user_battle_plans/` |
 | 用户编队计划 | `userData/user_team_plans/` |
 | 用户日常计划 | `userData/user_daily_plans/` |

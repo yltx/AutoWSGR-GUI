@@ -12,7 +12,7 @@
  * 8. 验证 external 安装目标是所选解释器自身环境。
  * 9. 验证 external 运行环境移除 GUI site-packages。
  * 10. 验证用户的其他 PYTHONPATH 条目仍然保留。
- * 11. 验证 CUDA 环境叠加后不会重新混入 GUI 包目录。
+ * 11. 验证 FastOCR 与舰卡加速互相独立并保留外部解释器的路径。
  * 12. 验证 external 仓库包目录会归一化到仓库根目录。
  * 13. 验证 external + 内置 Python 继续使用 GUI 包目录。
  * 14. 验证无效 external 仓库会明确失败。
@@ -29,10 +29,6 @@ const {
   buildPythonProcessEnv,
   resolvePythonEnvironment,
 } = require('../../dist/electron/pythonEnv/environment.js');
-const {
-  buildBackendRuntimeEnvironment,
-  resolveConfiguredCudaRoot,
-} = require('../../dist/electron/pythonEnv/cuda.js');
 const {
   buildDependencyInstallPlan,
 } = require('../../dist/electron/pythonEnv/installer.js');
@@ -58,7 +54,6 @@ const {
   applyBackendRuntimeSettings,
   buildBackendBootstrap,
   buildBackendCapabilityProbe,
-  selectBackendOcrGpuMode,
   selectBackendWsgNccGpu,
 } = require(
   '../../dist/electron/services/BackendRuntimeContract.js',
@@ -131,7 +126,7 @@ try {
     true,
   );
   assert.equal(
-    managedPlan.toolArgs.includes('maafw>=5.12.3,<6.0'),
+    managedPlan.toolArgs.includes('maafw>=6,<6.1'),
     true,
   );
   assert.equal(
@@ -143,10 +138,21 @@ try {
     true,
   );
   assert.equal(managedPlan.toolArgs.includes('wgpu==0.32.0'), true);
-  assert.equal(
-    MANAGED_AUTOWSGR_COMMIT,
-    'b9cfa72e4be10418b5f21e9f68388505a6515925',
-  );
+  const pinnedBackend = require('../../build/backend-distribution.json');
+  assert.deepEqual(BACKEND_DISTRIBUTION, pinnedBackend);
+  assert.equal(JSON.parse(managed.identity).managedCommit, MANAGED_AUTOWSGR_COMMIT);
+  const setup = fs.readFileSync(path.resolve(__dirname, '../../setup.bat'), 'utf8');
+  assert.match(setup, /backend-distribution\.json/);
+  assert.match(setup, /\$m\.commit.*\.zip/);
+  assert.match(setup, /@requirements \$url/);
+  assert.doesNotMatch(setup, /pip install[^\n]*\bautowsgr\b/i);
+  for (const spec of ['autowsgr-native==0.4.0', 'opencv-python-headless']) {
+    assert.equal(managedPlan.toolArgs.includes(spec), true);
+    assert.equal(buildBackendRuntimeInstallArgs(localSite).includes(spec), true);
+  }
+  assert.equal(managedPlan.backendArgs.includes('--no-build-isolation'), false);
+  assert.match(MANAGED_AUTOWSGR_COMMIT, /^[0-9a-f]{40}$/);
+  assert.equal(BACKEND_DISTRIBUTION.repository, 'OpenWSGR/AutoWSGR');
   assert.equal(BACKEND_DISTRIBUTION.id, 'stable');
   assert.equal(BACKEND_DISTRIBUTION.ref, 'main');
   assert.equal(FORCE_MANAGED_AUTOWSGR_UPDATE_ON_INSTALL, true);
@@ -163,7 +169,7 @@ try {
   assert.equal(managedUpdateArgs.includes('--no-deps'), true);
   const runtimeInstallArgs = buildBackendRuntimeInstallArgs(localSite);
   assert.equal(
-    runtimeInstallArgs.includes('maafw>=5.12.3,<6.0'),
+    runtimeInstallArgs.includes('maafw>=6,<6.1'),
     true,
   );
   assert.equal(
@@ -181,7 +187,7 @@ try {
   const requirementProbe = buildRequirementProbeScript(
     localSite,
     [
-      'maafw>=5.12.3,<6.0',
+      'maafw>=6,<6.1',
       'cffi>=1.17,<3',
       'rendercanvas>=2.4,<3',
       'wgpu==0.32.0',
@@ -191,7 +197,8 @@ try {
   assert.match(requirementProbe, /cffi>=1\.17,<3/);
   assert.match(requirementProbe, /rendercanvas>=2\.4,<3/);
   assert.match(requirementProbe, /wgpu==0\.32\.0/);
-  assert.match(requirementProbe, /metadata\.distribution/);
+  assert.match(requirementProbe, /metadata\.distributions\(name=name, path=/);
+  assert.ok(requirementProbe.includes(JSON.stringify(localSite)));
   assert.match(requirementProbe, /specifier\.contains/);
   assert.match(requirementProbe, /roots\.extend/);
   const forcedUpdateArgs = buildManagedAutowsgrUpdateArgs(
@@ -200,6 +207,7 @@ try {
   );
   assert.equal(forcedUpdateArgs.includes('--force-reinstall'), true);
   const contractProbeLines = buildBackendRuntimeContractProbeLines();
+  assert.match(contractProbeLines.join('\n'), /fleet_vessel_type_contract\(\)/);
   assert.equal(
     contractProbeLines.some(
       line => line.includes('unittest.mock'),
@@ -208,13 +216,13 @@ try {
   );
   assert.equal(
     contractProbeLines.some(
-      line => line.includes("_save_values != [True, False]"),
+      line => line.includes("save_values != [True, False]"),
     ),
     true,
   );
   assert.equal(
     contractProbeLines.some(
-      line => line.includes("_ocr_values != [True, False]"),
+      line => line.includes("resolve_ocr_gpu_enabled(not expected)"),
     ),
     true,
   );
@@ -240,6 +248,7 @@ try {
   assert.equal(external.useLocalSite, false);
   assert.equal(external.installTarget, null);
   assert.notEqual(external.identity, managed.identity);
+  assert.equal(JSON.parse(external.identity).managedCommit, null);
 
   state.configuredPythonPath = null;
   const system = resolvePythonEnvironment(externalPython);
@@ -261,36 +270,6 @@ try {
   assert.equal(installEnv.PYTHONPATH, externalPackages);
   assert.equal(installEnv.PYTHONUSERBASE, undefined);
 
-  const runtimeEnv = buildBackendRuntimeEnvironment(
-    external,
-    null,
-    baseEnv,
-  );
-  assert.equal(runtimeEnv.PYTHONPATH, externalPackages);
-  assert.equal(runtimeEnv.PYTHONUSERBASE, undefined);
-
-  const cudaRoot = path.join(temporaryDirectory, 'cuda', 'v12.8');
-  const cudaBin = path.join(cudaRoot, 'bin');
-  fs.mkdirSync(cudaBin, { recursive: true });
-  fs.writeFileSync(path.join(cudaBin, 'nvcc.exe'), '', 'utf8');
-  fs.writeFileSync(
-    path.join(cudaRoot, 'version.json'),
-    JSON.stringify({ cuda: { version: '12.8.0' } }),
-    'utf8',
-  );
-  const configuredCudaRoot = resolveConfiguredCudaRoot(cudaRoot);
-  assert.equal(configuredCudaRoot, cudaRoot);
-  const cudaRuntimeEnv = buildBackendRuntimeEnvironment(
-    external,
-    configuredCudaRoot,
-    baseEnv,
-  );
-  assert.equal(cudaRuntimeEnv.PYTHONPATH, externalPackages);
-  assert.equal(
-    cudaRuntimeEnv.PATH.split(path.delimiter)[0],
-    cudaBin,
-  );
-
   state.repoPath = packageRoot;
   const packageDirectoryInput = resolvePythonEnvironment(externalPython);
   assert.equal(packageDirectoryInput.backendRoot, repoRoot);
@@ -300,60 +279,44 @@ try {
   assert.equal(externalWithLocalPython.useLocalSite, true);
   assert.equal(externalWithLocalPython.installTarget, localSite);
 
-  const settingsEnv = applyBackendRuntimeSettings(
-    cudaRuntimeEnv,
-    {
-      ocrGpuMode: 'cuda',
-      wsgNccGpu: true,
+  for (const [mode, flag] of [['auto', 'cuda'], ['cuda', 'cuda'], ['cpu', 'cpu']]) {
+    const settingsEnv = applyBackendRuntimeSettings(installEnv, {
+      wsgNccGpu: selectBackendWsgNccGpu(mode),
       saveImages: true,
-    },
-  );
-  assert.equal(settingsEnv.AUTOWSGR_OCR_GPU_MODE, 'cuda');
-  assert.equal(settingsEnv.AUTOWSGR_WSG_NCC_GPU, 'true');
-  assert.equal(settingsEnv.AUTOWSGR_SAVE_IMAGES, 'true');
-  const cpuSettingsEnv = applyBackendRuntimeSettings(
-    cudaRuntimeEnv,
-    {
-      ocrGpuMode: 'cpu',
-      wsgNccGpu: false,
-      saveImages: false,
-    },
-  );
-  assert.equal(cpuSettingsEnv.AUTOWSGR_WSG_NCC_GPU, 'false');
-  const autoCpuFallbackSettingsEnv = applyBackendRuntimeSettings(
-    cudaRuntimeEnv,
-    {
-      ocrGpuMode: 'cpu',
-      wsgNccGpu: true,
-      saveImages: false,
-    },
-  );
-  assert.equal(autoCpuFallbackSettingsEnv.AUTOWSGR_OCR_GPU_MODE, 'cpu');
-  assert.equal(autoCpuFallbackSettingsEnv.AUTOWSGR_WSG_NCC_GPU, 'true');
-  assert.equal(selectBackendOcrGpuMode('auto', true), 'cuda');
-  assert.equal(selectBackendOcrGpuMode('auto', false), 'cpu');
-  assert.equal(selectBackendOcrGpuMode('cpu', true), 'cpu');
+    });
+    assert.equal(settingsEnv.PYTHONPATH, externalPackages);
+    assert.equal(settingsEnv.PYTHONUSERBASE, undefined);
+    assert.equal(settingsEnv.PATH, 'base-path');
+    assert.equal(settingsEnv.AUTOWSGR_OCR_GPU_MODE, flag);
+    assert.equal(settingsEnv.AUTOWSGR_WSG_NCC_GPU, undefined);
+    assert.equal(settingsEnv.AUTOWSGR_SAVE_IMAGES, 'true');
+  }
   assert.equal(selectBackendWsgNccGpu('auto'), true);
   assert.equal(selectBackendWsgNccGpu('cuda'), true);
   assert.equal(selectBackendWsgNccGpu('cpu'), false);
-  assert.throws(
-    () => selectBackendOcrGpuMode('cuda', false),
-    /未检测到可用 CUDA/,
-  );
-
   const capabilityProbe = buildBackendCapabilityProbe(external);
   assert.match(capabilityProbe, /AUTOWSGR_SAVE_IMAGES/);
   assert.match(capabilityProbe, /AUTOWSGR_OCR_GPU_MODE/);
   assert.match(capabilityProbe, /autowsgr\.server\.main/);
   assert.match(capabilityProbe, /GUI 后端来源错误/);
-  assert.match(capabilityProbe, /gui-runtime-env-v1/);
+  assert.match(capabilityProbe, /gui-runtime-env-v2/);
   assert.match(capabilityProbe, /unittest\.mock/);
   assert.match(capabilityProbe, /iscoroutinefunction/);
 
   const bootstrap = buildBackendBootstrap(external, 16710);
   assert.match(bootstrap, /AUTOWSGR_SAVE_IMAGES/);
   assert.match(bootstrap, /AUTOWSGR_OCR_GPU_MODE/);
-  assert.match(bootstrap, /AUTOWSGR_WSG_NCC_GPU/);
+  assert.doesNotMatch(bootstrap, /AUTOWSGR_WSG_NCC_GPU/);
+  assert.match(capabilityProbe, /launcher\.create_ocr\(\), FastOCREngine/);
+  assert.match(capabilityProbe, /_verify_gui_runtime_contract\(load_ocr=True\)/);
+  const oldConfigCheck = capabilityProbe.indexOf("'enhanced_ship_ocr' in OCRConfig.model_fields");
+  assert.ok(oldConfigCheck >= 0);
+  assert.ok(oldConfigCheck < capabilityProbe.indexOf('from autowsgr.scheduler.launcher'));
+  assert.doesNotMatch(capabilityProbe, /EasyOCR|torch/);
+  assert.doesNotMatch(
+    JSON.stringify([managedPlan, runtimeInstallArgs, PYTHON_DEPENDENCY_SPECS]),
+    /easyocr|torch|scipy|"opencv-python"/i,
+  );
   assert.match(bootstrap, /port=16710/);
   assert.doesNotMatch(bootstrap, /__func__/);
   assert.doesNotMatch(bootstrap, /_image_dir/);

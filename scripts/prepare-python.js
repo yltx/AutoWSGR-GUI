@@ -69,10 +69,10 @@ async function main() {
   console.log('[2/4] 解压…');
   // 清理旧目录（保留 site-packages）
   if (fs.existsSync(PYTHON_DIR)) {
-    // 保留 site-packages 目录
+    // 工作目录、迁移临时目录和备份都属于 GUI 环境，不随解释器重新解压。
     const entries = fs.readdirSync(PYTHON_DIR);
     for (const entry of entries) {
-      if (entry === 'site-packages') continue;
+      if (/^site-packages(?:$|\.(?:new|previous)-)/i.test(entry)) continue;
       const full = path.join(PYTHON_DIR, entry);
       fs.rmSync(full, { recursive: true, force: true });
     }

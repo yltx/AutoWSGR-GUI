@@ -94,10 +94,6 @@ export class SettingsController {
         '选择本地后端仓库目录',
         path => configView.setBackendRepoPath(path),
       ),
-      onBrowseCuda: () => void this.browseDirectory(
-        '选择 CUDA Toolkit 根目录/bin 或 PyTorch torch\\lib 目录',
-        path => configView.setCudaPath(path),
-      ),
       onBrowseLogRoot: () => void this.browseDirectory(
         '选择后端日志目录',
         path => configView.setLogRoot(path),
@@ -109,7 +105,7 @@ export class SettingsController {
       onAddNormalFightTask: () => void this.selectAutomationPlan(),
       onLoadLootPlans: () => void this.selectLootAutomationPlans(),
       onCheckBackend: () => void this.checkBackend(),
-      onValidateCuda: () => void this.validateCuda(),
+      onCheckWebGpu: () => void this.checkWebGpu(),
       onValidatePython: () => void this.validatePython(),
       onCheckUpdates: () => void this.checkUpdatesManually(),
       onUpdateShipLibrary: () => void this.updateShipLibrary(),
@@ -538,48 +534,22 @@ export class SettingsController {
     }
   }
 
-  private async validateCuda(): Promise<void> {
+  private async checkWebGpu(): Promise<void> {
     if (!this.gateway) return;
     const { configView } = this.host;
-    const cudaPath = configView.getCudaPath();
-    configView.setCudaValidateLoading(true);
-    configView.setCudaStatus(
-      '检测中',
-      'unknown',
-      '正在检测 PyTorch、CUDA 和显卡',
-    );
+    configView.setWebGpuCheckLoading(true);
+    configView.setWebGpuStatus('检测中', 'unknown', '正在使用已保存的 Python 环境检测 WebGPU');
     try {
-      const result = await this.gateway.validateCudaPath(cudaPath);
-      if (result.valid) {
-        if (result.path) configView.setCudaPath(result.path);
-        const details = [
-          result.device ?? 'CUDA 可用',
-          result.version ? `CUDA ${result.version}` : null,
-          result.torchVersion ? `PyTorch ${result.torchVersion}` : null,
-        ].filter(Boolean);
-        configView.setCudaStatus(
-          result.version ? `CUDA ${result.version}` : 'GPU 可用',
-          'ok',
-          details.join('；'),
-        );
+      const result = await this.gateway.checkWebGpu();
+      if (result.available) {
+        configView.setWebGpuStatus('WebGPU 可用', 'ok', result.device);
       } else {
-        const error = result.error ?? '未检测到可用 CUDA';
-        const shortStatus = (
-          result.torchVersion?.includes('+cpu')
-          || error.includes('未检测到可用 CUDA')
-        )
-          ? '仅 CPU'
-          : error.includes('路径')
-            || error.includes('目录')
-            || error.includes('Runtime DLL')
-            ? '路径无效'
-            : '检测失败';
-        configView.setCudaStatus(shortStatus, 'error', error);
+        configView.setWebGpuStatus('WebGPU 不可用', 'error', result.error);
       }
     } catch {
-      configView.setCudaStatus('检测失败', 'error', '硬件检测失败');
+      configView.setWebGpuStatus('检测失败', 'error', '请检查后端 Python 环境');
     } finally {
-      configView.setCudaValidateLoading(false);
+      configView.setWebGpuCheckLoading(false);
     }
   }
 

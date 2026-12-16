@@ -4,6 +4,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { getCtx } from './context';
+import { MANAGED_AUTOWSGR_COMMIT } from './backendRequirement';
 import { isLocalPython, localSitePackages } from './utils';
 
 export type BackendStartupMode = 'managed' | 'external';
@@ -84,6 +85,8 @@ export function resolvePythonEnvironment(
     pythonCmd: normalizeIdentityPath(pythonCmd),
     backendRoot: normalizeIdentityPath(backendRoot),
     installTarget: normalizeIdentityPath(installTarget),
+    // 相同包版本可对应多个提交，切换发行清单后必须重新检查。
+    managedCommit: startupMode === 'managed' ? MANAGED_AUTOWSGR_COMMIT : null,
   });
 
   return {

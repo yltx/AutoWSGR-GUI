@@ -3,7 +3,7 @@
  */
 import * as path from 'path';
 import * as fs from 'fs';
-import { exec, spawn } from 'child_process';
+import { exec, execFile, spawn } from 'child_process';
 import { promisify } from 'util';
 import { MANAGED_AUTOWSGR_REQUIREMENT } from './backendRequirement';
 import {
@@ -11,12 +11,14 @@ import {
 } from './backendContractProbe';
 import {
   BACKEND_RUNTIME_REQUIREMENTS,
-  PYTHON_DEPENDENCY_SPECS,
-  SHIP_LIBRARY_REQUIREMENTS,
+  buildDependencyProbeLines,
+  buildDistributionLookupLines,
 } from './dependencies';
+import { hasLegacyOcrPackages, hasPinnedManagedBackend, migrateManagedSite } from './managedSite';
 
 const execAsync = promisify(exec);
-const BACKEND_BUILD_REQUIREMENTS = ['hatchling', 'hatch-vcs'];
+const execFileAsync = promisify(execFile);
+const BACKEND_BUILD_REQUIREMENTS = ['hatchling>=1.27', 'hatch-vcs'];
 
 export interface AutoUpdateDeps {
   sendProgress: (msg: string) => void;
@@ -38,7 +40,6 @@ export function buildBackendRuntimeInstallArgs(
     '--target', targetDir,
     '--no-deps',
     '-i', 'https://pypi.tuna.tsinghua.edu.cn/simple',
-    '--trusted-host', 'pypi.tuna.tsinghua.edu.cn',
     ...requirements,
   ];
 }
@@ -54,7 +55,6 @@ function buildRequirementFallbackArgs(
     '--upgrade-strategy', 'only-if-needed',
     '--target', targetDir,
     '-i', 'https://pypi.tuna.tsinghua.edu.cn/simple',
-    '--trusted-host', 'pypi.tuna.tsinghua.edu.cn',
     ...requirements,
   ];
 }
@@ -66,15 +66,15 @@ export function buildRequirementProbeScript(
   includeBackendRequirements = false,
 ): string {
   return [
-    'import json, sys',
+    'import json',
     'from importlib import metadata',
     'from pip._vendor.packaging.requirements import Requirement',
-    `sys.path.insert(0, ${JSON.stringify(targetDir)})`,
+    ...buildDistributionLookupLines(targetDir),
     `roots = ${JSON.stringify(requirements)}`,
     ...(includeBackendRequirements
       ? [
           'try:',
-          '    roots.extend(metadata.distribution("autowsgr").requires or [])',
+          '    roots.extend(_distribution("autowsgr").requires or [])',
           'except metadata.PackageNotFoundError:',
           '    pass',
         ]
@@ -110,7 +110,7 @@ export function buildRequirementProbeScript(
     '        continue',
     '    visited.add(key)',
     '    try:',
-    '        installed = metadata.distribution(requirement.name)',
+    '        installed = _distribution(requirement.name)',
     '    except metadata.PackageNotFoundError:',
     '        unsatisfied.append(install_text(requirement))',
     '        continue',
@@ -233,23 +233,72 @@ export function buildManagedAutowsgrUpdateArgs(
     '--no-build-isolation',
     '--no-deps',
     '-i', 'https://pypi.tuna.tsinghua.edu.cn/simple',
-    '--trusted-host', 'pypi.tuna.tsinghua.edu.cn',
     MANAGED_AUTOWSGR_REQUIREMENT,
   ];
 }
 
-/** 依赖元数据无法读取时，回退给 pip 做一次完整兼容性解析。 */
+/** 全量解析时也要安装 GUI 自己的依赖，WSG-NCC 不随后端 wheel 分发。 */
 function buildManagedDependencyRepairArgs(targetDir: string): string[] {
   return [
     '-m', 'pip', 'install',
     '--upgrade',
-    '--upgrade-strategy', 'only-if-needed',
     '--target', targetDir,
-    '--no-build-isolation',
+    // 传递依赖可能只有 sdist，应允许它们使用各自声明的构建环境。
     '-i', 'https://pypi.tuna.tsinghua.edu.cn/simple',
-    '--trusted-host', 'pypi.tuna.tsinghua.edu.cn',
+    ...BACKEND_RUNTIME_REQUIREMENTS,
     MANAGED_AUTOWSGR_REQUIREMENT,
   ];
+}
+
+interface ManagedProbe {
+  version: string | null;
+  missing: string[];
+  ready: boolean;
+}
+
+/** 在独立进程复核实际加载的代码和依赖，不允许旧目录替临时目录补包。 */
+async function probeManagedSite(
+  pythonCmd: string,
+  deps: AutoUpdateDeps,
+  target: string,
+): Promise<ManagedProbe> {
+  const staging = target !== deps.localSitePackages();
+  const script = [
+    'import json, sys, site',
+    'from pathlib import Path',
+    'target = Path(' + JSON.stringify(target) + ').resolve()',
+    'old = Path(' + JSON.stringify(deps.localSitePackages()) + ').resolve()',
+    'sys.path = [p for p in sys.path if p and Path(p).resolve() != old]',
+    'sys.path.insert(0, str(target))',
+    'site.addsitedir(str(target))',
+    'r = {}',
+    ...buildDependencyProbeLines(target),
+    'missing = [c["packageName"] for c in checks if not r[c["key"]]]',
+    ...buildBackendRuntimeContractProbeLines(),
+    'version, ready = None, False',
+    'try:',
+    '    import autowsgr',
+    '    root = Path(autowsgr.__file__).resolve().parent',
+    '    if root.is_relative_to(target):',
+    '        version = autowsgr.__version__',
+    '        _verify_gui_runtime_contract(load_ocr=' + (staging ? 'True' : 'False') + ')',
+    '        ready = (root / "data" / "map" / "event" / "20260930").is_dir()',
+    'except Exception as exc:',
+    '    print(str(exc), file=sys.stderr)',
+    'print(json.dumps({"version": version, "missing": missing, "ready": ready}))',
+  ].join('\n');
+  const { stdout, stderr } = await execFileAsync(
+    pythonCmd,
+    [...(staging ? ['-I', '-S'] : []), '-X', 'utf8', '-c', script],
+    { windowsHide: true, timeout: 30000, env: deps.pipEnv() },
+  );
+  const result: ManagedProbe = JSON.parse(stdout.trim());
+  if (!hasPinnedManagedBackend(target)) {
+    deps.sendProgress('AutoWSGR 安装来源与发行清单不一致');
+    result.ready = false;
+  }
+  if (!result.ready && stderr.trim()) deps.sendProgress(stderr.trim());
+  return result;
 }
 
 /** 确保 managed 环境使用 GUI 明确支持的后端版本。 */
@@ -259,252 +308,86 @@ export async function autoUpdateAutowsgr(
   forceInstall = false,
 ): Promise<string | null> {
   try {
-    deps.sendProgress(
-      forceInstall
-        ? '正在强制更新个人分支 autowsgr…'
-        : '正在检查 autowsgr 更新…',
-    );
-
-    // 单次 Python 调用检查本地版本、活动资源和 GUI 运行契约。
-    const spFwd = deps.localSitePackages().replace(/\\/g, '\\\\');
-    const checkScript = [
-      'import json, sys',
-      `sys.path.insert(0, r'${spFwd}')`,
-      'result = {}',
-      'try:',
-      '    import autowsgr',
-      '    from pathlib import Path',
-      '    result["local"] = autowsgr.__version__',
-      '    root = Path(autowsgr.__file__).resolve().parent',
-      '    result["event20260930"] = (root / "data" / "map" / "event" / "20260930").is_dir()',
-      'except:',
-      '    result["local"] = None',
-      '    result["event20260930"] = False',
-      ...buildBackendRuntimeContractProbeLines(),
-      'try:',
-      '    _verify_gui_runtime_contract()',
-      '    result["runtime_contract"] = True',
-      'except Exception:',
-      '    result["runtime_contract"] = False',
-      'print(json.dumps(result))',
-    ].join('\n');
-
-    const scriptPath = path.join(deps.getTempDir(), 'autowsgr_update_check.py');
-    fs.writeFileSync(scriptPath, checkScript, 'utf-8');
-
-    const { stdout } = await execAsync(
-      `"${pythonCmd}" "${scriptPath}"`,
-      { windowsHide: true, timeout: 20000, env: deps.pipEnv() },
-    );
-    try { fs.unlinkSync(scriptPath); } catch { /* 忽略清理失败。 */ }
-
-    const info = JSON.parse(stdout.trim());
-    const localVer: string | null = info.local;
-    const supportsLatestEvent = info.event20260930 === true;
-    const supportsRuntimeContract = info.runtime_contract === true;
-
-    if (
-      !forceInstall
-      &&
-      localVer
-      && supportsLatestEvent
-      && supportsRuntimeContract
-    ) {
-      deps.sendProgress(`autowsgr ${localVer} 与 GUI 运行契约兼容 ✓`);
-      return localVer;
-    }
-
-    const incompatibilities = [
-      ...(!localVer ? ['未安装'] : []),
-      ...(!supportsLatestEvent ? ['缺少 20260930 活动资源'] : []),
-      ...(!supportsRuntimeContract ? ['缺少 GUI 运行契约'] : []),
-    ];
-    deps.sendProgress(
-      forceInstall
-        ? '正在重新安装本包指定的固定后端提交…'
-        : `当前 autowsgr ${incompatibilities.join('、')}，正在安装 GUI 兼容版本…`,
-    );
-    const failureVersion = forceInstall ? null : localVer;
     const targetDir = deps.localSitePackages();
-    if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
+    const migrate = hasLegacyOcrPackages(targetDir);
+    if (!forceInstall && !migrate && hasPinnedManagedBackend(targetDir)) {
+      const current = await probeManagedSite(pythonCmd, deps, targetDir);
+      if (current.ready && current.version && !current.missing.length) {
+        return current.version;
+      }
+    }
+    deps.sendProgress('正在安装 GUI 固定提交的 AutoWSGR…');
+    fs.mkdirSync(targetDir, { recursive: true });
+    if (!(await deps.ensurePip(pythonCmd))) throw new Error('pip 不可用');
 
-    // 确保 pip 可用。
-    if (!(await deps.ensurePip(pythonCmd))) {
-      deps.sendProgress('WARNING pip 不可用，autowsgr 升级跳过');
-      return failureVersion;
+    // 旧环境只读。迁移所需的构建工具随完整依赖安装到临时目录。
+    if (migrate) {
+      deps.sendProgress('检测到旧 OCR 环境，正在隔离安装并验证 FastOCR…');
+      return await migrateManagedSite(deps.appRoot(), targetDir, async stage => {
+        const code = await runPip(pythonCmd, [
+          ...buildManagedDependencyRepairArgs(stage),
+          'pip', 'setuptools', ...BACKEND_BUILD_REQUIREMENTS,
+        ], deps);
+        if (code !== 0) throw new Error('新环境安装失败，原依赖已保留');
+        const result = await probeManagedSite(pythonCmd, deps, stage);
+        if (!result.ready || !result.version || result.missing.length) {
+          throw new Error('新环境验证失败，原依赖已保留 ' + result.missing.join(', '));
+        }
+        return result.version;
+      }, deps.sendProgress);
     }
 
-    deps.sendProgress('正在检查后端构建依赖…');
-    const buildRequirementState = await ensureRequirements(
-      pythonCmd,
-      deps,
-      BACKEND_BUILD_REQUIREMENTS,
-    );
-    if (buildRequirementState === 'probe-failed') {
-      const buildDepsCode = await runPip(
+    const build = await ensureRequirements(pythonCmd, deps, BACKEND_BUILD_REQUIREMENTS);
+    if (
+      build === 'install-failed'
+      || (build === 'probe-failed' && await runPip(
         pythonCmd,
         buildRequirementFallbackArgs(targetDir, BACKEND_BUILD_REQUIREMENTS),
         deps,
-      );
-      if (buildDepsCode !== 0) {
-        deps.sendProgress('WARNING GUI 兼容后端构建依赖安装失败');
-        return failureVersion;
-      }
-    } else if (buildRequirementState === 'install-failed') {
-      deps.sendProgress('WARNING GUI 兼容后端构建依赖安装失败');
-      return failureVersion;
+      ) !== 0)
+    ) {
+      throw new Error('后端构建依赖安装失败');
     }
-    deps.sendProgress('后端构建依赖已满足版本要求 ✓');
 
-    const exitCode = await runPip(
+    const code = await runPip(
       pythonCmd,
       buildManagedAutowsgrUpdateArgs(targetDir, forceInstall),
       deps,
     );
+    if (code !== 0) throw new Error('后端安装失败');
 
-    if (exitCode !== 0) {
-      deps.sendProgress('WARNING autowsgr 升级失败，使用当前版本继续');
-      return failureVersion;
-    }
-
-    deps.sendProgress('正在核对后端依赖版本…');
-    const runtimeRoots = [
-      ...SHIP_LIBRARY_REQUIREMENTS,
-      ...BACKEND_RUNTIME_REQUIREMENTS,
-    ];
-    const runtimeRequirementState = await ensureRequirements(
+    const runtime = await ensureRequirements(
       pythonCmd,
       deps,
-      runtimeRoots,
+      BACKEND_RUNTIME_REQUIREMENTS,
       true,
     );
-    if (runtimeRequirementState === 'probe-failed') {
-      const runtimeDepsCode = await runPip(
-        pythonCmd,
-        buildManagedDependencyRepairArgs(targetDir),
-        deps,
-      );
-      if (runtimeDepsCode !== 0) {
-        deps.sendProgress('WARNING 后端运行依赖安装失败');
-        return failureVersion;
-      }
-    } else if (runtimeRequirementState === 'install-failed') {
-      deps.sendProgress('WARNING 后端运行依赖安装失败');
-      return failureVersion;
-    }
-    deps.sendProgress('后端运行依赖已满足版本要求 ✓');
-
-    // 升级后一次性验证版本和关键依赖。
-    const postScript = path.join(deps.getTempDir(), 'autowsgr_post_upgrade.py');
-    fs.writeFileSync(postScript, [
-      'import json, sys, site',
-      `sys.path.insert(0, r'${spFwd}')`,
-      `site.addsitedir(r'${spFwd}')`,
-      'r = {"version": "unknown", "missing": []}',
-      'try:',
-      '    import autowsgr',
-      '    from pathlib import Path',
-      '    r["version"] = autowsgr.__version__',
-      '    root = Path(autowsgr.__file__).resolve().parent',
-      '    r["event20260930"] = (root / "data" / "map" / "event" / "20260930").is_dir()',
-      'except: pass',
-      ...buildBackendRuntimeContractProbeLines(),
-      'try:',
-      '    _verify_gui_runtime_contract()',
-      '    r["runtime_contract"] = True',
-      'except Exception:',
-      '    r["runtime_contract"] = False',
-      `checks = ${JSON.stringify(
-        PYTHON_DEPENDENCY_SPECS.map(
-          dependency => [dependency.importName, dependency.packageName],
-        ),
-      )}`,
-      'for mod, package in checks:',
-      '    try: __import__(mod)',
-      '    except Exception: r["missing"].append(package)',
-      'print(json.dumps(r))',
-    ].join('\n'), 'utf-8');
-
-    try {
-      const { stdout: postOut } = await execAsync(
-        `"${pythonCmd}" "${postScript}"`,
-        { windowsHide: true, timeout: 15000, env: deps.pipEnv() },
-      );
-      try { fs.unlinkSync(postScript); } catch { /* 忽略清理失败。 */ }
-      const postResult = JSON.parse(postOut.trim());
-      const actualVer: string = postResult.version;
-      const missing: string[] = postResult.missing;
-      const eventReady = postResult.event20260930 === true;
-      const runtimeContractReady = postResult.runtime_contract === true;
-
-      if (!eventReady) {
-        deps.sendProgress('WARNING GUI 兼容后端安装后仍缺少 20260930 活动资源');
-        return failureVersion;
-      }
-      if (!runtimeContractReady) {
-        deps.sendProgress('WARNING GUI 兼容后端安装后仍不支持运行契约');
-        return failureVersion;
-      }
-
-      if (missing.length > 0) {
-        deps.sendProgress(`升级后缺少依赖: ${missing.join(', ')}，正在补装…`);
-        const fixCode = await new Promise<number>((resolve) => {
-          const proc = spawn(pythonCmd, [
-            '-m', 'pip', 'install',
-            '--target', targetDir,
-            '--force-reinstall', '--no-deps',
-            '-i', 'https://pypi.tuna.tsinghua.edu.cn/simple',
-            '--trusted-host', 'pypi.tuna.tsinghua.edu.cn',
-            ...missing,
-          ], {
-            cwd: deps.appRoot(),
-            windowsHide: true,
-            stdio: 'pipe',
-            env: deps.pipEnv(),
-          });
-          proc.stdout?.on('data', (d: Buffer) => { for (const l of d.toString().split('\n')) { if (l.trim()) deps.sendProgress(l.trim()); } });
-          proc.stderr?.on('data', (d: Buffer) => { for (const l of d.toString().split('\n')) { if (l.trim()) deps.sendProgress(l.trim()); } });
-          proc.on('close', (code) => resolve(code ?? 1));
-          proc.on('error', () => resolve(1));
-        });
-
-        if (fixCode !== 0) {
-          await new Promise<void>((resolve) => {
-            const proc = spawn(pythonCmd, [
-              '-m', 'pip', 'install',
-              '--target', targetDir,
-              '-i', 'https://pypi.tuna.tsinghua.edu.cn/simple',
-              '--trusted-host', 'pypi.tuna.tsinghua.edu.cn',
-              ...missing,
-            ], {
-              cwd: deps.appRoot(),
-              windowsHide: true,
-              stdio: 'pipe',
-              env: deps.pipEnv(),
-            });
-            proc.stdout?.on('data', (d: Buffer) => { for (const l of d.toString().split('\n')) { if (l.trim()) deps.sendProgress(l.trim()); } });
-            proc.stderr?.on('data', (d: Buffer) => { for (const l of d.toString().split('\n')) { if (l.trim()) deps.sendProgress(l.trim()); } });
-            proc.on('close', () => resolve());
-            proc.on('error', () => resolve());
-          });
-        }
-        deps.sendProgress(`依赖补装完成 ✓`);
-      }
-
-      if (actualVer !== 'unknown') {
-        deps.sendProgress(
-          `autowsgr ${actualVer} GUI 兼容版本已安装 ✓`,
-        );
-        return actualVer;
-      }
-    } catch {
-      try { fs.unlinkSync(postScript); } catch { /* 忽略清理失败。 */ }
+    if (
+      runtime === 'install-failed'
+      || (runtime === 'probe-failed' && await runPip(
+        pythonCmd, buildManagedDependencyRepairArgs(targetDir), deps,
+      ) !== 0)
+    ) {
+      throw new Error('后端运行依赖安装失败');
     }
 
-    deps.sendProgress('WARNING 无法验证 GUI 兼容后端安装结果');
-    return failureVersion;
-  } catch {
-    deps.sendProgress('autowsgr 更新检查跳过（环境不可用或检查超时）');
+    let result = await probeManagedSite(pythonCmd, deps, targetDir);
+    if (result.missing.length) {
+      deps.sendProgress('正在修复损坏的依赖 ' + result.missing.join(', '));
+      const repair = await runPip(pythonCmd, [
+        ...buildBackendRuntimeInstallArgs(targetDir, result.missing),
+        '--force-reinstall',
+      ], deps);
+      if (repair !== 0) throw new Error('依赖修复失败');
+      result = await probeManagedSite(pythonCmd, deps, targetDir);
+    }
+    if (!result.ready || !result.version || result.missing.length) {
+      throw new Error('后端资源、运行契约或依赖未通过复核 ' + result.missing.join(', '));
+    }
+    deps.sendProgress('已验证 AutoWSGR ' + result.version + ' ✓');
+    return result.version;
+  } catch (error) {
+    deps.sendProgress('WARNING 更新未完成 ' + (error instanceof Error ? error.message : String(error)));
     return null;
   }
 }

@@ -129,15 +129,18 @@ ViewObject。
 candidate-only 槽位没有顶层 `name`，候选项地位平等；不能把第一项自动提升为
 主选。全局唯一分配优先保留主选，主选不可用后才使用候选并重新执行全局分配。
 
-舰种只使用原生 0.3 定义的 22 个 canonical code 和业务组合
-`ss_or_ssg`。导巡 canonical code 为 `KP/kp`。舰种同步快照由：
+舰队使用 AutoWSGR 的 `ShipType` 导出的 23 个玩家舰种，另有组合条件
+`ss_or_ssg`。缩写与[舰 R 百科舰船类型表](https://www.zjsnrwiki.com/wiki/舰船类型)一致。
+舰队 YAML 用小写。大巡为 `cbg`、导战为 `bbg`、防战为 `bg`、导巡为 `kp`。
+
+指定 `AUTOWSGR_REPO` 和 `AUTOWSGR_PYTHON` 后，运行以下命令生成并校验快照。
 
 ```powershell
 npm run sync:fleet-types
 npm run check:fleet-types
 ```
 
-维护，API 契约测试会与 AutoWSGR 仓库交叉验证。
+生成器调用 `python -m autowsgr.contracts.vessel_types` 读取 v2 契约。API 契约测试会与相同版本的后端交叉验证。
 
 ## Main 计划流水线
 

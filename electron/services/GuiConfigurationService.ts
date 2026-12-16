@@ -29,7 +29,7 @@ import type {
 } from '../../src/types/ipc';
 
 export type BackendStartupMode = 'managed' | 'external';
-export type OcrGpuMode = 'auto' | 'cpu' | 'cuda';
+export type OcrGpuMode = 'auto' | 'cpu';
 export type UpdateMode = 'auto' | 'manual';
 
 export interface GuiAutomationSettings {
@@ -47,7 +47,6 @@ export interface GuiAutomationSettings {
 
 export interface GuiConfigurationDependencies {
   clearPythonCache(): void;
-  normalizeCudaPath(candidate: string): string;
   environmentPort?(): string | undefined;
   defaultAllowTestUpdates?(): boolean;
 }
@@ -168,37 +167,14 @@ export class GuiConfigurationService {
     });
   }
 
-  /** 返回 OCR GPU 模式。 */
+  /** 历史 cuda 与自动模式的舰卡加速策略相同。 */
   ocrGpuMode(): OcrGpuMode {
-    const value = this.store.read().ocr_gpu_mode;
-    return value === 'cpu' || value === 'cuda' ? value : 'auto';
+    return this.store.read().ocr_gpu_mode === 'cpu' ? 'cpu' : 'auto';
   }
 
-  /** 保存归一化后的 OCR GPU 模式。 */
+  /** 保存舰卡加速偏好。 */
   setOcrGpuMode(mode: OcrGpuMode): void {
-    this.store.write({
-      ocr_gpu_mode: mode === 'cpu' || mode === 'cuda'
-        ? mode
-        : 'auto',
-    });
-  }
-
-  /** 返回去除首尾空白的 CUDA 配置路径。 */
-  cudaPath(): string {
-    const value = this.store.read().cuda_path;
-    return typeof value === 'string' ? value.trim() : '';
-  }
-
-  /** 保存空路径或统一归一化后的 CUDA 路径。 */
-  setCudaPath(cudaPath: string | null): void {
-    const raw = typeof cudaPath === 'string'
-      ? cudaPath.trim()
-      : '';
-    this.store.write({
-      cuda_path: raw
-        ? this.dependencies.normalizeCudaPath(raw)
-        : '',
-    });
+    this.store.write({ ocr_gpu_mode: mode === 'cpu' ? 'cpu' : 'auto' });
   }
 
   /** 返回是否保存后端异常截图。 */
@@ -387,9 +363,6 @@ export class GuiConfigurationService {
     const normalizedAutomation = this.normalizeAutomation(
       settings.automation,
     );
-    const rawCudaPath = typeof settings.cudaPath === 'string'
-      ? settings.cudaPath.trim()
-      : '';
     const patch: Record<string, unknown> = {
       ...additionalPatch,
       update_mode: settings.updateMode === 'manual' ? 'manual' : 'auto',
@@ -401,15 +374,7 @@ export class GuiConfigurationService {
       backend_repo_path: typeof settings.backendRepoPath === 'string'
         ? settings.backendRepoPath.trim()
         : '',
-      ocr_gpu_mode: (
-        settings.ocrGpuMode === 'cpu'
-        || settings.ocrGpuMode === 'cuda'
-      )
-        ? settings.ocrGpuMode
-        : 'auto',
-      cuda_path: rawCudaPath
-        ? this.dependencies.normalizeCudaPath(rawCudaPath)
-        : '',
+      ocr_gpu_mode: settings.ocrGpuMode === 'cpu' ? 'cpu' : 'auto',
       save_backend_screenshots:
         settings.saveBackendScreenshots === true,
       python_path: settings.pythonPath ?? '',

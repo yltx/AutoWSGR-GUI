@@ -1,28 +1,28 @@
-/** 提供 22 种规范舰种代码、标签、映射和契约校验。 */
+/** 提供后端舰种代码、标签、映射和契约校验。 */
 import {
-  NATIVE_FLEET_SHIP_TYPE_CODES,
-  NATIVE_FLEET_SHIP_TYPE_LABELS,
-} from './nativeFleetShipTypes.generated';
+  BACKEND_FLEET_SHIP_TYPE_CODES,
+  BACKEND_FLEET_SHIP_TYPE_LABELS,
+} from './backendFleetShipTypes.generated';
 
 export {
-  NATIVE_FLEET_SHIP_TYPE_CODES,
-  NATIVE_FLEET_SHIP_TYPE_LABELS,
-} from './nativeFleetShipTypes.generated';
+  BACKEND_FLEET_SHIP_TYPE_CODES,
+  BACKEND_FLEET_SHIP_TYPE_LABELS,
+} from './backendFleetShipTypes.generated';
 
 /** GUI 显示和 YAML 校验共用的后端舰种代码。 */
 export const TYPE_LABELS: Readonly<Record<string, string>> = Object.freeze({
-  ...NATIVE_FLEET_SHIP_TYPE_LABELS,
+  ...BACKEND_FLEET_SHIP_TYPE_LABELS,
   ss_or_ssg: '潜艇/导潜',
 });
 
 export const FLEET_SHIP_TYPE_CODES = Object.freeze([
-  ...NATIVE_FLEET_SHIP_TYPE_CODES,
+  ...BACKEND_FLEET_SHIP_TYPE_CODES,
   'ss_or_ssg',
 ]);
 
 const CANONICAL_FLEET_SHIP_TYPES = new Set(FLEET_SHIP_TYPE_CODES);
 
-/** 舰船资料库的显示优先级；native 新增类型会自动追加。 */
+/** 舰船资料库的显示优先级；后端新增类型会自动追加。 */
 const SHIP_TYPE_FILTER_PRIORITY: readonly string[] = Object.freeze([
   'ap',
   'av',
@@ -45,18 +45,27 @@ const SHIP_TYPE_FILTER_PRIORITY: readonly string[] = Object.freeze([
   'ss',
   'aadg',
   'cg',
+  'cbg',
   'bg',
-  'aabg',
 ]);
 
-export const SHIP_TYPE_FILTER_ORDER: readonly string[] = Object.freeze([
-  ...SHIP_TYPE_FILTER_PRIORITY.filter(
-    code => NATIVE_FLEET_SHIP_TYPE_CODES.includes(code),
-  ),
-  ...NATIVE_FLEET_SHIP_TYPE_CODES.filter(
-    code => !SHIP_TYPE_FILTER_PRIORITY.includes(code),
-  ),
-]);
+function displayOrder(priority: readonly string[]): readonly string[] {
+  return Object.freeze([
+    ...priority.filter(code => BACKEND_FLEET_SHIP_TYPE_CODES.includes(code)),
+    ...BACKEND_FLEET_SHIP_TYPE_CODES.filter(code => !priority.includes(code)),
+  ]);
+}
+
+export const SHIP_TYPE_FILTER_ORDER = displayOrder(SHIP_TYPE_FILTER_PRIORITY);
+
+/** 仅控制显示顺序。按游戏解装面板逐行排列，舰种和标签仍来自主仓。 */
+export const DESTROY_FILTER_LABELS = Object.freeze(displayOrder([
+  'cv', 'cvl', 'av', 'bb', 'bbv',
+  'bc', 'ca', 'cav', 'clt', 'cl',
+  'bm', 'dd', 'ssg', 'ss', 'sc',
+  'ap', 'asdg', 'aadg', 'kp', 'cg',
+  'cbg', 'bbg', 'bg',
+]).map(code => BACKEND_FLEET_SHIP_TYPE_LABELS[code]));
 
 /** 规范大小写并校验后端 canonical code。 */
 export function normalizeFleetShipTypeCode(

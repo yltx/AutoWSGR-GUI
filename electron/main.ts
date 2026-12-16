@@ -73,7 +73,6 @@ import { ShipLibraryService } from './services/ShipLibraryService';
 import { ShipLibraryUpdater } from './services/ShipLibraryUpdater';
 import { ShipNameSynchronizer } from './services/ShipNameSynchronizer';
 import { AdbService } from './services/AdbService';
-import { CudaEnvironmentService } from './services/CudaEnvironmentService';
 import { GuiConfigurationService } from './services/GuiConfigurationService';
 import {
   GuiSettingsCommitService,
@@ -232,16 +231,10 @@ async function stopRuntimeResources(): Promise<void> {
   }
 }
 
-const cudaEnvironmentService = new CudaEnvironmentService(
-  CudaEnvironmentService.createDependencies(findPython),
-);
 const guiConfigurationService = new GuiConfigurationService(
   guiSettingsStore,
   {
     clearPythonCache,
-    normalizeCudaPath: candidate => (
-      cudaEnvironmentService.normalizePath(candidate)
-    ),
     environmentPort: () => process.env.AUTOWSGR_PORT,
     defaultAllowTestUpdates: () => (
       resolveGuiUpdateSelectionPolicy(app.getVersion(), true).stage
@@ -251,6 +244,7 @@ const guiConfigurationService = new GuiConfigurationService(
 );
 const pythonEnvironmentService = new PythonEnvironmentService(
   PythonEnvironmentService.createDependencies({
+    resourceRoot,
     isAllowedVersion: isAllowedPythonVersion,
     findPython,
     checkEnvironment,
@@ -374,7 +368,6 @@ registerConfigurationIpc(ipcMain, {
   backendPort: BACKEND_PORT,
   configuration: guiConfigurationService,
   settingsCommit: guiSettingsCommitService,
-  cudaEnvironment: cudaEnvironmentService,
   pythonEnvironment: pythonEnvironmentService,
   windows: windowService,
 });

@@ -26,7 +26,6 @@ import {
   SYSTEM_DECISIVE_PRESET_ID,
   normalizeDecisiveAutomationSource,
 } from '../shared/decisiveAutomation.js';
-import { normalizeFleetShipTypeCode } from '../shared/fleetShipTypes.js';
 import { DAILY_CAMPAIGN_TIMES } from '../shared/campaign.js';
 import { normalFightDailyLimit } from './scheduler/NormalFightDailyQuota.js';
 import { Logger } from '../utils/Logger';
@@ -40,8 +39,6 @@ const DEFAULT_SETTINGS: UserSettings = {
   },
   ocr: {
     gpu: false,
-    mirror: 'modelscope',
-    enhanced_ship_ocr: false,
     ship_name_match_confidence: 0.65,
     ship_name_corrections: {},
     ship_name_aliases: {},
@@ -177,12 +174,6 @@ export class ConfigModel {
     const ocr = this.asRecord(parsed.ocr);
     if (ocr) {
       if (typeof ocr.gpu === 'boolean') base.ocr.gpu = ocr.gpu;
-      if (['origin', 'github', 'tencent', 'modelscope'].includes(String(ocr.mirror))) {
-        base.ocr.mirror = String(ocr.mirror) as UserSettings['ocr']['mirror'];
-      }
-      if (typeof ocr.enhanced_ship_ocr === 'boolean') {
-        base.ocr.enhanced_ship_ocr = ocr.enhanced_ship_ocr;
-      }
       base.ocr.ship_name_match_confidence = this.clampNumber(
         ocr.ship_name_match_confidence,
         0,
@@ -301,10 +292,9 @@ export class ConfigModel {
       if (typeof intensify.target_ship === 'string') {
         base.intensify.target_ship = intensify.target_ship.trim();
       }
+      // 未识别的旧代码交给设置页标出。丢掉最后一项会把限定素材变成不限舰种。
       base.intensify.material_ship_types = this.stringList(
         intensify.material_ship_types,
-      ).map(normalizeFleetShipTypeCode).filter(
-        (item): item is string => item !== null && item !== 'ss_or_ssg',
       ).map(item => item.toUpperCase());
       const maximumMaterials = Number(intensify.max_materials);
       base.intensify.max_materials = intensify.max_materials === null

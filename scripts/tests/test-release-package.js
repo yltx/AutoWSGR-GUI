@@ -148,6 +148,12 @@ function assertReleasePackage(distribution) {
     path.join(unpacked, 'python', 'python.exe'),
     `${label}内置 Python`,
   );
+  assert.deepEqual(
+    fs.readdirSync(path.join(unpacked, 'python'))
+      .filter(entry => /^site-packages(?:$|\.(?:new|previous)-)/i.test(entry)),
+    [],
+    '安装包不能包含本地 Python 运行依赖、迁移备份或临时目录',
+  );
   assertFile(
     path.join(unpacked, 'python', 'python312._pth'),
     `${label} Python 路径配置`,

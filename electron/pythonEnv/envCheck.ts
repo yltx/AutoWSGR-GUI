@@ -24,7 +24,8 @@ import {
 import {
   buildBackendRuntimeContractProbeLines,
 } from './backendContractProbe';
-import { PYTHON_DEPENDENCY_SPECS } from './dependencies';
+import { buildDependencyProbeLines, PYTHON_DEPENDENCY_SPECS } from './dependencies';
+import { hasLegacyOcrPackages, hasPinnedManagedBackend } from './managedSite';
 import {
   FORCE_MANAGED_AUTOWSGR_UPDATE_ON_INSTALL,
 } from './backendRequirement';
@@ -123,7 +124,7 @@ function writeEnvMarker(
 // autowsgr 更新桥接
 
 /** 构造 autoUpdateAutowsgr 的依赖对象。 */
-function buildAutoUpdateDeps(): AutoUpdateDeps {
+export function buildAutoUpdateDeps(): AutoUpdateDeps {
   const ctx = getCtx();
   return {
     sendProgress: ctx.sendProgress,
@@ -157,27 +158,26 @@ function autoUpdateSkipMessage(environment: PythonEnvironment): string {
     : '手动更新模式：跳过 autowsgr 自动更新检查';
 }
 
-type CoreDepProbeResult = {
-  uvicorn: boolean;
-  fastapi: boolean;
-  scipy: boolean;
-  requests: boolean;
-  beautifulSoup: boolean;
-  maafw: boolean;
-  cffi: boolean;
-  rendercanvas: boolean;
-  wgpu: boolean;
+type CoreDepProbeResult = Record<
+  typeof PYTHON_DEPENDENCY_SPECS[number]['key'], boolean
+> & {
   autowsgr: string | null;
   backendRuntimeContract: boolean;
+  incompatibleBackend?: string;
 };
 
-/** 检查核心依赖及 scipy._lib 是否可导入。 */
+/** 检查后端和舰卡识别依赖、安装来源及运行契约。 */
 async function probeCoreDependencies(
   environment: PythonEnvironment,
 ): Promise<CoreDepProbeResult | null> {
   const ctx = getCtx();
   const { backendRoot, pythonCmd, useLocalSite } = environment;
   const expectedRoot = backendRoot || environment.localSite;
+  if (environment.startupMode === 'managed' && hasLegacyOcrPackages(environment.localSite)) {
+    // 避免在迁移前加载旧版引擎及其依赖。
+    ctx.sendProgress('旧 OCR 环境需要迁移');
+    return null;
+  }
   const pythonPath = (value: string): string => value
     .replace(/\\/g, '/')
     .replace(/'/g, "\\'");
@@ -198,16 +198,7 @@ async function probeCoreDependencies(
         ]
       : []),
     'r = {}',
-    `checks = ${JSON.stringify(
-      PYTHON_DEPENDENCY_SPECS.map(
-        dependency => [dependency.key, dependency.importName],
-      ),
-    )}`,
-    'for key, mod in checks:',
-    '    try:',
-    '        __import__(mod); r[key] = True',
-    '    except Exception:',
-    '        r[key] = False',
+    ...buildDependencyProbeLines(environment.startupMode === 'managed' ? expectedRoot : null),
     'try:',
     '    import autowsgr',
     '    r["autowsgr"] = getattr(autowsgr, "__version__", "source")',
@@ -219,6 +210,8 @@ async function probeCoreDependencies(
     'try:',
     '    _verify_gui_runtime_contract()',
     '    r["backend_runtime_contract"] = True',
+    'except _GuiBackendIncompatible as exc:',
+    '    r["incompatible_backend"] = str(exc)',
     'except Exception:',
     '    r["backend_runtime_contract"] = False',
     'print(json.dumps(r))',
@@ -241,7 +234,9 @@ async function probeCoreDependencies(
     const relativePath = autowsgrPath
       ? path.relative(path.resolve(expectedRoot), autowsgrPath)
       : '';
-    const usesExpectedAutowsgr = autowsgrPath !== ''
+    const usesExpectedAutowsgr = (
+      environment.startupMode === 'external' || hasPinnedManagedBackend(expectedRoot)
+    ) && autowsgrPath !== ''
       && relativePath !== '..'
       && !relativePath.startsWith(`..${path.sep}`)
       && !path.isAbsolute(relativePath);
@@ -253,7 +248,9 @@ async function probeCoreDependencies(
     return {
       uvicorn: Boolean(depResult.uvicorn),
       fastapi: Boolean(depResult.fastapi),
-      scipy: Boolean(depResult.scipy),
+      packaging: Boolean(depResult.packaging),
+      opencv: Boolean(depResult.opencv),
+      native: Boolean(depResult.native),
       requests: Boolean(depResult.requests),
       beautifulSoup: Boolean(depResult.beautifulSoup),
       maafw: Boolean(depResult.maafw),
@@ -263,6 +260,9 @@ async function probeCoreDependencies(
       autowsgr: depResult.autowsgr == null || !usesExpectedAutowsgr
         ? null
         : String(depResult.autowsgr),
+      incompatibleBackend: typeof depResult.incompatible_backend === 'string'
+        ? depResult.incompatible_backend
+        : undefined,
       backendRuntimeContract: (
         usesExpectedAutowsgr
         && depResult.backend_runtime_contract === true
@@ -406,6 +406,16 @@ export async function checkEnvironment(): Promise<EnvCheckResult> {
     } else {
       missingPackages.push('autowsgr');
       ctx.sendProgress(`  autowsgr \u2717`);
+    }
+    if (environment.startupMode === 'external' && depResult.incompatibleBackend) {
+      // 重装本地旧源码只会重新引入已移除的依赖，交给用户选择兼容的仓库。
+      return {
+        pythonCmd,
+        pythonVersion,
+        missingPackages,
+        incompatibleBackend: depResult.incompatibleBackend,
+        allReady: false,
+      };
     }
     if (depResult.backendRuntimeContract) {
       ctx.sendProgress('  AutoWSGR GUI 运行契约 ✓');

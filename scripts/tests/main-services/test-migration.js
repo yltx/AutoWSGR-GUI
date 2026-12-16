@@ -36,7 +36,6 @@ const {
   ShipLibraryService,
   ShipLibraryUpdater,
   AdbService,
-  CudaEnvironmentService,
   GuiConfigurationService,
   PythonEnvironmentService,
   temporaryDirectory,

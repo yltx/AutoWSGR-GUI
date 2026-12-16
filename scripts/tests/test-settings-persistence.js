@@ -122,6 +122,31 @@ async function runRendererTest(root, tempDirectory) {
     'dist/src/shared/lootPlans.js',
   ));
 
+  const { checkAndPrepareEnv } = require(rendererPath.join(
+    root, 'dist/src/controller/startup/envAndUpdates.js',
+  ));
+  let installCalls = 0;
+  const environment = {
+    pythonCmd: 'test-python',
+    pythonVersion: '3.12',
+    allReady: false,
+    missingPackages: ['maafw>=6,<6.1'],
+    incompatibleBackend: '旧 OCR 配置',
+  };
+  const bridge = {
+    checkEnvironment: async () => environment,
+    installDeps: async () => {
+      installCalls += 1;
+      environment.allReady = true;
+      return { success: true, output: '' };
+    },
+  };
+  rendererAssert.equal(await checkAndPrepareEnv(bridge), false);
+  rendererAssert.equal(installCalls, 0, '不能为不兼容的本地后端重装旧依赖');
+  delete environment.incompatibleBackend;
+  rendererAssert.equal(await checkAndPrepareEnv(bridge), true);
+  rendererAssert.equal(installCalls, 1, '兼容后端仍应支持依赖修复');
+
   const shipNameAliases = {
     测试别名: 'U-47',
   };
@@ -171,7 +196,7 @@ async function runRendererTest(root, tempDirectory) {
     ],
     lootStopCount: 17,
     intensifyTargetShip: '胡德',
-    intensifyMaterialShipTypes: ['CL', 'DD'],
+    intensifyMaterialShipTypes: ['CL', 'DD', 'CBG', 'BG'],
     intensifyMaxMaterials: 4,
     intensifyProtectedShips: ['海伦娜'],
     intensifyReuseTargetInventoryBaseline: true,
@@ -183,13 +208,10 @@ async function runRendererTest(root, tempDirectory) {
     backendPort: 18438,
     backendStartupMode: 'external',
     backendRepoPath: 'C:\\SettingsTest\\AutoWSGR',
-    ocrGpuMode: 'cuda',
-    ocrMirror: 'github',
-    enhancedShipOcr: true,
+    ocrGpuMode: 'cpu',
     ocrConfidence: 0.73,
     shipNameAliasesText: '测试别名:U-47',
     shipNameCorrectionsText: '测试错字:U-81',
-    cudaPath: 'C:\\SettingsTest\\CUDA',
     saveBackendScreenshots: true,
     pythonPath: 'C:\\SettingsTest\\python.exe',
     defaultWindowWidth: 1440,
@@ -222,16 +244,13 @@ async function runRendererTest(root, tempDirectory) {
   const automationSection = sectionByTitle('自动化设置');
   const fleetSection = sectionByTitle('舰队设置');
   const ocrSection = sectionByTitle('识别设置');
-  rendererAssert.match(
-    ocrSection?.textContent ?? '',
-    /统一控制 EasyOCR 与 WSG-NCC：自动模式分别检测 CUDA 与 WebGPU，CPU 模式关闭两者的 GPU 加速/,
-    '识别加速必须精确说明 EasyOCR CUDA 与 WSG-NCC WebGPU 策略',
-  );
-  rendererAssert.match(
-    ocrSection?.textContent ?? '',
-    /独立的 CPU-only 舰名文字 OCR 路径，不受识别加速设置影响，也不参与 WSG-NCC 舰船卡身份识别/,
-    'FastOCR 必须明确为独立且不受加速模式影响的 CPU 文字识别路径',
-  );
+  const recognitionText = ocrSection?.textContent ?? '';
+  rendererAssert.match(recognitionText, /FastOCR.*PP-OCRv6-small/);
+  rendererAssert.match(recognitionText, /自动模式优先使用 WebGPU，初始化失败时回退到 CPU/);
+  rendererAssert.doesNotMatch(recognitionText, /EasyOCR|CUDA|PyTorch/);
+  for (const id of ['cfg-ocr-mirror', 'cfg-cuda-path', 'cfg-enhanced-ship-ocr']) {
+    rendererAssert.equal(document.getElementById(id), null);
+  }
   rendererAssert.equal(
     automationSection?.parentElement,
     behaviorPanel,
@@ -241,16 +260,10 @@ async function runRendererTest(root, tempDirectory) {
     Array.from(document.getElementById('cfg-ocr-gpu-mode').options)
       .map(option => [option.value, option.textContent]),
     [
-      ['auto', '自动检测可用 GPU（推荐）'],
-      ['cuda', '强制 EasyOCR 使用 CUDA'],
-      ['cpu', '全部强制使用 CPU'],
+      ['auto', '自动（优先 WebGPU）'],
+      ['cpu', '仅使用 CPU'],
     ],
-    '识别加速选项必须保持 auto/cuda/cpu 存储值并精确说明技术行为',
-  );
-  rendererAssert.match(
-    ocrSection?.textContent ?? '',
-    /为 EasyOCR 指定 CUDA Toolkit 或 PyTorch CUDA Runtime.*不影响 WSG-NCC 的 WebGPU 检测/,
-    'CUDA 路径必须限定为 EasyOCR\/PyTorch，不能暗示控制 WSG-NCC',
+    '舰卡加速只支持自动和仅 CPU',
   );
   rendererAssert.equal(
     systemPanel?.contains(automationSection),
@@ -398,6 +411,31 @@ async function runRendererTest(root, tempDirectory) {
     '已修改但未保存的每日次数不得被旧配置刷新覆盖',
   );
   view.render(sample);
+
+  const destroyBoxes = () => Array.from(document.querySelectorAll(
+    '#cfg-destroy-ship-types input[type="checkbox"]',
+  ));
+  const materialTypes = document.getElementById('cfg-intensify-material-types');
+  rendererAssert.equal(materialTypes.options.length, 23);
+  rendererAssert.deepStrictEqual(
+    Array.from(materialTypes.options).filter(option => ['BG', 'BBG', 'CBG'].includes(option.value))
+      .map(option => option.textContent).sort(),
+    ['大巡 CBG', '导战 BBG', '防战 BG'].sort(),
+  );
+  rendererAssert.equal(destroyBoxes().length, 23);
+  rendererAssert.deepStrictEqual(
+    destroyBoxes().slice(-3).map(box => box.value),
+    ['大巡', '导战', '防战'],
+  );
+  view.render({ ...sample, destroyShipWorkMode: 1, destroyShipTypes: ['其他'] });
+  rendererAssert.throws(() => view.collect(), /无效的解装舰种/);
+  destroyBoxes().find(box => box.value === '其他').checked = false;
+  rendererAssert.throws(() => view.collect(), /空列表会导致全部解装/);
+  destroyBoxes().find(box => box.value === '防战').checked = true;
+  rendererAssert.deepStrictEqual(view.collect().destroyShipTypes, ['防战']);
+  view.render(sample);
+  rendererAssert.equal(destroyBoxes().length, 23);
+  rendererAssert.equal(materialTypes.options.length, 23);
 
   const unlimitedMaterialsInput = document.getElementById(
     'cfg-intensify-unlimited-materials',
@@ -1215,6 +1253,24 @@ async function runRendererTest(root, tempDirectory) {
   );
   view.render(sample);
 
+  const webGpuButton = document.getElementById('btn-check-webgpu');
+  const webGpuStatus = document.getElementById('cfg-webgpu-status');
+  for (const result of [
+    { available: true, device: 'Test GPU' },
+    { available: false, error: '无可用设备' },
+  ]) {
+    const settings = new SettingsController(
+      { configView: view },
+      { checkWebGpu: async () => result },
+    );
+    const check = settings.checkWebGpu();
+    rendererAssert.equal(webGpuButton.disabled, true);
+    await check;
+    rendererAssert.equal(webGpuButton.disabled, false);
+    rendererAssert.equal(webGpuStatus.title, result.device || result.error);
+    rendererAssert.equal(view.collect().ocrGpuMode, sample.ocrGpuMode);
+  }
+
   const adbStatuses = [];
   const adbLoadingStates = [];
   let reconnectCalls = 0;
@@ -1282,6 +1338,9 @@ async function runRendererTest(root, tempDirectory) {
   );
 
   const model = new ConfigModel();
+  const newOcr = yaml.load(model.toYaml()).ocr;
+  rendererAssert.equal('mirror' in newOcr, false);
+  rendererAssert.equal('enhanced_ship_ocr' in newOcr, false);
   rendererAssert.equal(
     model.current.log.root,
     'logs',
@@ -1299,6 +1358,9 @@ async function runRendererTest(root, tempDirectory) {
     '    region:',
     '      code: cn',
     'ocr:',
+    '  gpu: true',
+    '  mirror: github',
+    '  enhanced_ship_ocr: true',
     '  ship_name_corrections:',
     '    stale_correction: stale',
     '    backend_metadata:',
@@ -1331,7 +1393,7 @@ async function runRendererTest(root, tempDirectory) {
     '      jitter: 3',
     'intensify:',
     '  target_ship:  胡德 ',
-    '  material_ship_types: [AP, BBG, NAP, CBG]',
+    '  material_ship_types: [AP, BBG, NAP, CBG, BG, AABG]',
     '  max_materials: 99',
     '  protected_ships: [海伦娜]',
     '  backend_options:',
@@ -1340,11 +1402,8 @@ async function runRendererTest(root, tempDirectory) {
     '  keep: true',
     '',
   ].join('\n'));
-  rendererAssert.equal(
-    model.current.ocr.enhanced_ship_ocr,
-    false,
-    '旧配置缺少 enhanced_ship_ocr 时必须保持默认关闭',
-  );
+  rendererAssert.equal(model.current.ocr.gpu, true);
+  rendererAssert.equal('enhanced_ship_ocr' in model.current.ocr, false);
   rendererAssert.equal(
     model.migratedGuiAutomation.lootPlanId,
     'bettle-old-8-5AI六潜胖次.yaml',
@@ -1388,11 +1447,22 @@ async function runRendererTest(root, tempDirectory) {
   );
   rendererAssert.deepStrictEqual(model.current.intensify, {
     target_ship: '胡德',
-    material_ship_types: ['AP', 'BBG'],
+    material_ship_types: ['AP', 'BBG', 'NAP', 'CBG', 'BG', 'AABG'],
     max_materials: 99,
     protected_ships: ['海伦娜'],
     reuse_target_inventory_baseline: false,
-  }, '强化策略必须复用 canonical 舰种并保留任意正整数素材上限');
+  }, '强化策略必须保留待确认的旧舰种和任意正整数素材上限');
+  const legacyMaterials = new ConfigModel();
+  legacyMaterials.loadFromYaml('intensify:\n  material_ship_types: [aabg]\n');
+  const savedMaterialTypes = yaml.load(legacyMaterials.toYaml()).intensify.material_ship_types;
+  rendererAssert.deepStrictEqual(savedMaterialTypes, ['AABG']);
+  view.render({ ...sample, intensifyMaterialShipTypes: savedMaterialTypes });
+  rendererAssert.equal(materialTypes.selectedOptions[0].textContent, 'AABG（无效）');
+  rendererAssert.throws(() => view.collect(), /无效的强化素材舰种.*AABG/);
+  materialTypes.value = 'BG';
+  rendererAssert.deepStrictEqual(view.collect().intensifyMaterialShipTypes, ['BG']);
+  view.render(sample);
+  rendererAssert.equal(materialTypes.options.length, 23);
   const unlimitedIntensifyModel = new ConfigModel();
   unlimitedIntensifyModel.loadFromYaml([
     'intensify:',
@@ -1478,7 +1548,6 @@ async function runRendererTest(root, tempDirectory) {
         backend_startup_mode: request.backendStartupMode,
         backend_repo_path: request.backendRepoPath ?? '',
         ocr_gpu_mode: request.ocrGpuMode,
-        cuda_path: request.cudaPath ?? '',
         save_backend_screenshots: request.saveBackendScreenshots,
         python_path: request.pythonPath ?? '',
         default_window_width: request.windowPreferences.defaultWidth,
@@ -1523,11 +1592,6 @@ async function runRendererTest(root, tempDirectory) {
     setOcrGpuMode: async mode => {
       writeGuiSettings({
         ocr_gpu_mode: mode,
-      });
-    },
-    setCudaPath: async cudaPath => {
-      writeGuiSettings({
-        cuda_path: cudaPath ?? '',
       });
     },
     setSaveBackendScreenshots: async enabled => {
@@ -2345,9 +2409,9 @@ async function runRendererTest(root, tempDirectory) {
     },
   });
   rendererAssert.deepStrictEqual(savedYaml.ocr, {
-    gpu: sample.ocrGpuMode === 'cuda',
-    mirror: sample.ocrMirror,
-    enhanced_ship_ocr: sample.enhancedShipOcr,
+    gpu: true,
+    mirror: 'github',
+    enhanced_ship_ocr: true,
     ship_name_match_confidence: sample.ocrConfidence,
     ship_name_corrections: {
       ...shipNameCorrections,
@@ -2456,7 +2520,7 @@ async function runRendererTest(root, tempDirectory) {
     sample.backendRepoPath,
   );
   rendererAssert.equal(savedGui.ocr_gpu_mode, sample.ocrGpuMode);
-  rendererAssert.equal(savedGui.cuda_path, sample.cudaPath);
+  rendererAssert.equal('cuda_path' in savedGui, false);
   rendererAssert.equal(
     savedGui.save_backend_screenshots,
     sample.saveBackendScreenshots,
@@ -2502,8 +2566,8 @@ async function runRendererTest(root, tempDirectory) {
   rendererAssert.equal(savedAutoGui.ocr_gpu_mode, 'auto');
   rendererAssert.equal(
     savedAutoYaml.ocr.gpu,
-    false,
-    '自动检测模式必须兼容写入 ocr.gpu=false，由运行时模式完成 CUDA 检测',
+    true,
+    'GUI 选择应保留命令行使用的 ocr.gpu',
   );
   accelerationMode.value = 'cpu';
   await controller.saveConfig();
@@ -2516,23 +2580,7 @@ async function runRendererTest(root, tempDirectory) {
     'utf8',
   ));
   rendererAssert.equal(savedAutoGui.ocr_gpu_mode, 'cpu');
-  rendererAssert.equal(savedAutoYaml.ocr.gpu, false);
-  accelerationMode.value = 'cuda';
-  await controller.saveConfig();
-  savedAutoYaml = yaml.load(rendererFs.readFileSync(
-    rendererPath.join(tempDirectory, 'usersettings.yaml'),
-    'utf8',
-  ));
-  savedAutoGui = JSON.parse(rendererFs.readFileSync(
-    rendererPath.join(tempDirectory, 'gui_settings.json'),
-    'utf8',
-  ));
-  rendererAssert.equal(savedAutoGui.ocr_gpu_mode, 'cuda');
-  rendererAssert.equal(
-    savedAutoYaml.ocr.gpu,
-    true,
-    '强制 CUDA 模式必须兼容写入 ocr.gpu=true',
-  );
+  rendererAssert.equal(savedAutoYaml.ocr.gpu, true);
   view.render({ ...sample, ocrGpuMode: 'auto' });
   rendererAssert.equal(
     view.collect().ocrGpuMode,
@@ -2710,10 +2758,7 @@ async function runRendererTest(root, tempDirectory) {
     'cfg-delay-min',
     'cfg-delay-max-range',
     'cfg-delay-max',
-    'cfg-ocr-mirror',
     'cfg-ocr-gpu-mode',
-    'cfg-cuda-path',
-    'cfg-enhanced-ship-ocr',
     'cfg-ocr-confidence-range',
     'cfg-ocr-confidence',
     'cfg-ship-name-aliases',

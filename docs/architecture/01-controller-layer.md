@@ -62,7 +62,7 @@ src/controller/
 | `AppController.ts` | Renderer 对象装配、全局 Host 实现和卸载清理 |
 | `StartupController` 的 Host 方法 | 同步路径、配置、模型和后端状态 |
 | `ConfigController.ts` | 配置候选值、事务提交和调度同步 |
-| `SettingsController.ts` | Python/CUDA/ADB、资料库、更新和主题操作 |
+| `SettingsController.ts` | Python/WebGPU/ADB、资料库、更新和主题操作 |
 | `SchedulerBinder.ts` | 连接 Scheduler、Cron、日志和主页状态 |
 | `SchedulerRuntimeTracker.ts` | 从日志派生进度、掉落和运行状态 |
 | `ScheduledTaskLoader.ts` | 把自动化配置转换为 SchedulerTask |

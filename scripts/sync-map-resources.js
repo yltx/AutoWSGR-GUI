@@ -134,17 +134,24 @@ function mapSort(left, right) {
 }
 
 function loadSourceMap(filePath) {
-  const source = yaml.load(fs.readFileSync(filePath, 'utf8'));
-  assert.ok(source && typeof source === 'object', `地图 YAML 无效: ${filePath}`);
+  const text = fs.readFileSync(filePath, 'utf8');
+  const source = /\.json$/i.test(filePath) ? JSON.parse(text) : yaml.load(text);
+  assert.ok(source && typeof source === 'object', `地图文件无效: ${filePath}`);
   return source;
 }
 
 function syncNormalMaps() {
-  let count = 0;
-  const files = [];
+  // 同名 YAML 和 JSON 同时存在时先报错，不能写入一半再决定采用哪个来源。
+  const sources = new Map();
   for (const file of fs.readdirSync(sourceNormalRoot).sort()) {
-    if (!/^\d+-\d+\.ya?ml$/i.test(file)) continue;
-    const targetName = file.replace(/\.ya?ml$/i, '.json');
+    if (!/^\d+-\d+\.(?:json|ya?ml)$/i.test(file)) continue;
+    const targetName = file.replace(/\.(?:json|ya?ml)$/i, '.json');
+    assert.ok(!sources.has(targetName), `普通地图存在重名来源: ${targetName}`);
+    sources.set(targetName, file);
+  }
+  assert.ok(sources.size > 0, '未找到普通地图，已停止同步以保留现有资源');
+  const files = [];
+  for (const [targetName, file] of sources) {
     const targetPath = path.join(targetNormalRoot, targetName);
     const converted = convertMap(
       loadSourceMap(path.join(sourceNormalRoot, file)),
@@ -152,9 +159,8 @@ function syncNormalMaps() {
     );
     writeOrCheck(targetPath, `${JSON.stringify(converted, null, 2)}\n`);
     files.push(targetPath);
-    count += 1;
   }
-  return { count, files };
+  return { count: files.length, files };
 }
 
 function syncEventMaps() {

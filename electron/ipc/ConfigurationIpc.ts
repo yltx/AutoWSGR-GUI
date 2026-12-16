@@ -1,7 +1,6 @@
 /**
  * 连接 GUI 配置 IPC 与配置、环境和窗口服务。
  */
-import type { CudaEnvironmentService } from '../services/CudaEnvironmentService';
 import type {
   BackendStartupMode,
   GuiAutomationSettings,
@@ -33,7 +32,6 @@ export interface ConfigurationIpcDependencies {
   backendPort: number;
   configuration: GuiConfigurationService;
   settingsCommit: GuiSettingsCommitService;
-  cudaEnvironment: CudaEnvironmentService;
   pythonEnvironment: PythonEnvironmentService;
   windows: WindowService;
 }
@@ -63,10 +61,6 @@ export function registerConfigurationIpc(
 
   ipc.on('get-ocr-gpu-mode-sync', (event) => {
     event.returnValue = configuration.ocrGpuMode();
-  });
-
-  ipc.on('get-cuda-path-sync', (event) => {
-    event.returnValue = configuration.cudaPath();
   });
 
   ipc.on('get-save-backend-screenshots-sync', (event) => {
@@ -145,19 +139,7 @@ export function registerConfigurationIpc(
     },
   );
 
-  ipc.handle(
-    'set-cuda-path',
-    (_event, cudaPath: string | null) => {
-      configuration.setCudaPath(cudaPath);
-    },
-  );
-
-  ipc.handle(
-    'validate-cuda-path',
-    async (_event, cudaPath: string) => {
-      return dependencies.cudaEnvironment.detect(cudaPath);
-    },
-  );
+  ipc.handle('check-webgpu', () => dependencies.pythonEnvironment.checkWebGpu());
 
   ipc.handle(
     'set-save-backend-screenshots',

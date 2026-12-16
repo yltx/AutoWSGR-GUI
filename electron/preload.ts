@@ -39,11 +39,7 @@ const electronBridge = {
   },
 
   getOcrGpuMode: () => {
-    return ipcRenderer.sendSync('get-ocr-gpu-mode-sync') as 'auto' | 'cpu' | 'cuda';
-  },
-
-  getCudaPath: () => {
-    return ipcRenderer.sendSync('get-cuda-path-sync') as string;
+    return ipcRenderer.sendSync('get-ocr-gpu-mode-sync') as 'auto' | 'cpu';
   },
 
   getSaveBackendScreenshots: () => {
@@ -119,17 +115,11 @@ const electronBridge = {
     return ipcRenderer.invoke('set-backend-repo-path', repoPath);
   },
 
-  setOcrGpuMode: (mode: 'auto' | 'cpu' | 'cuda') => {
+  setOcrGpuMode: (mode: 'auto' | 'cpu') => {
     return ipcRenderer.invoke('set-ocr-gpu-mode', mode);
   },
 
-  setCudaPath: (cudaPath: string | null) => {
-    return ipcRenderer.invoke('set-cuda-path', cudaPath);
-  },
-
-  validateCudaPath: (cudaPath: string) => {
-    return ipcRenderer.invoke('validate-cuda-path', cudaPath);
-  },
+  checkWebGpu: () => ipcRenderer.invoke('check-webgpu'),
 
   setSaveBackendScreenshots: (enabled: boolean) => {
     return ipcRenderer.invoke('set-save-backend-screenshots', enabled);

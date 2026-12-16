@@ -1,6 +1,6 @@
-/** 保存由 autowsgr_native 生成的舰种代码，供前端漂移检查。 */
+/** 保存由 AutoWSGR 生成的舰种代码，供前端漂移检查。 */
 /* 此文件由 scripts/sync-fleet-ship-types.js 生成，禁止手工修改。 */
-export const NATIVE_FLEET_SHIP_TYPE_LABELS: Readonly<
+export const BACKEND_FLEET_SHIP_TYPE_LABELS: Readonly<
   Record<string, string>
 > = Object.freeze({
   "aadg": "防驱",
@@ -11,10 +11,11 @@ export const NATIVE_FLEET_SHIP_TYPE_LABELS: Readonly<
   "bbg": "导战",
   "bbv": "航战",
   "bc": "战巡",
-  "bg": "大巡",
+  "bg": "防战",
   "bm": "重炮",
   "ca": "重巡",
   "cav": "航巡",
+  "cbg": "大巡",
   "cg": "防巡",
   "cl": "轻巡",
   "clt": "雷巡",
@@ -25,8 +26,7 @@ export const NATIVE_FLEET_SHIP_TYPE_LABELS: Readonly<
   "sc": "炮潜",
   "ss": "潜艇",
   "ssg": "导潜",
-  "aabg": "防战",
 });
 
-export const NATIVE_FLEET_SHIP_TYPE_CODES: readonly string[] =
-  Object.freeze(Object.keys(NATIVE_FLEET_SHIP_TYPE_LABELS));
+export const BACKEND_FLEET_SHIP_TYPE_CODES: readonly string[] =
+  Object.freeze(Object.keys(BACKEND_FLEET_SHIP_TYPE_LABELS));

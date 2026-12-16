@@ -24,7 +24,7 @@
 | 04 | [方案与编队](04-battle-plan.md) | 作战、编队、日常方案，PlanModel、Codec/Repository/Service |
 | 05 | [模板与任务组](05-template-and-taskgroup.md) | 模板兼容链路、任务组 v4、四类条目和入队 |
 | 06 | [通信边界](06-backend-communication.md) | Preload/IPC、Adapter、HTTP、WebSocket 和异常边界 |
-| 07 | [环境与生命周期](07-environment-management.md) | Python、CUDA、ADB、后端启动、迁移、更新和退出 |
+| 07 | [环境与生命周期](07-environment-management.md) | Python、WebGPU、ADB、后端启动、迁移、更新和退出 |
 | 08 | [开发与验证](08-dev-setup.md) | 构建、生成文件、测试、CI 和打包 |
 | 09 | [`src` 模块索引](09-src-typescript-catalog.md) | Renderer 各目录和关键文件定位 |
 | 10 | [运行时边界 ADR](10-runtime-boundaries-adr.md) | 当前必须保持的架构决策 |

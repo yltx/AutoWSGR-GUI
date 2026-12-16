@@ -10,21 +10,17 @@ import {
   ChildProcess,
 } from 'child_process';
 import {
-  buildBackendRuntimeEnvironment,
+  buildPythonProcessEnv,
   ensurePthFile,
   ensureSslCertForPython,
   findPython,
-  resolveConfiguredCudaRoot,
   resolvePythonEnvironment,
 } from '../pythonEnv';
 import {
   applyBackendRuntimeSettings,
   buildBackendBootstrap,
   buildBackendCapabilityProbe,
-  selectBackendOcrGpuMode,
   selectBackendWsgNccGpu,
-  type BackendOcrGpuMode,
-  type ResolvedBackendOcrGpuMode,
 } from './BackendRuntimeContract';
 import { shutdownBackendProcess } from './BackendShutdownService';
 import {
@@ -38,8 +34,6 @@ import {
   wsgNccPythonRoot,
   withResourcePythonBootstrap,
 } from '../resourcePaths';
-
-export { buildBackendRuntimeEnvironment } from '../pythonEnv';
 
 export interface BackendContext {
   appRoot: () => string;
@@ -76,111 +70,6 @@ function readGuiSettings(): Record<string, unknown> {
   } catch {
     return {};
   }
-}
-
-function readOcrGpuModeFromSettings(): BackendOcrGpuMode {
-  const value = readGuiSettings().ocr_gpu_mode;
-  if (value === 'cpu' || value === 'cuda') return value;
-  return 'auto';
-}
-
-function readCudaPathFromSettings(): string | null {
-  const value = readGuiSettings().cuda_path;
-  const cudaRoot = resolveConfiguredCudaRoot(value);
-  if (
-    typeof value === 'string'
-    && value.trim()
-    && !cudaRoot
-  ) {
-    console.warn(
-      `[Backend] 忽略 cuda_path（未找到 Toolkit 或 CUDA Runtime DLL）: ${path.resolve(value.trim())}`,
-    );
-  }
-  return cudaRoot;
-}
-
-function readSaveBackendScreenshotsFromSettings(): boolean {
-  return readGuiSettings().save_backend_screenshots === true;
-}
-
-/** 使用后端实际运行环境解析 OCR 的自动/强制 CUDA 模式。 */
-function resolveBackendOcrGpuMode(
-  pythonCommand: string,
-  requestedMode: BackendOcrGpuMode,
-  cwd: string,
-  processEnv: NodeJS.ProcessEnv,
-): Promise<ResolvedBackendOcrGpuMode> {
-  if (requestedMode === 'cpu') return Promise.resolve('cpu');
-
-  const probe = [
-    'import json',
-    'try:',
-    '    import torch',
-    '    result = {',
-    '        "available": bool(torch.cuda.is_available()),',
-    '        "torch_version": str(torch.__version__),',
-    '        "cuda_version": getattr(torch.version, "cuda", None),',
-    '    }',
-    'except Exception as exc:',
-    '    result = {"available": False, "error": str(exc)}',
-    'print(json.dumps(result, ensure_ascii=False))',
-  ].join('\n');
-
-  return new Promise((resolve, reject) => {
-    execFile(
-      pythonCommand,
-      ['-X', 'utf8', '-c', probe],
-      {
-        cwd,
-        windowsHide: true,
-        timeout: 20000,
-        encoding: 'utf8',
-        env: processEnv,
-      },
-      (error, stdout, stderr) => {
-        let detail = String(stderr || error?.message || '').trim();
-        let available = false;
-        if (!error) {
-          try {
-            const output = String(stdout)
-              .trim()
-              .split(/\r?\n/)
-              .filter(Boolean)
-              .at(-1);
-            const result = JSON.parse(output || '{}') as {
-              available?: boolean;
-              torch_version?: string;
-              cuda_version?: string | null;
-              error?: string;
-            };
-            available = result.available === true;
-            detail = result.error
-              ?? `PyTorch ${result.torch_version ?? 'unknown'}, CUDA ${
-                result.cuda_version ?? '不可用'
-              }`;
-          } catch (parseError) {
-            detail = parseError instanceof Error
-              ? parseError.message
-              : String(parseError);
-          }
-        }
-
-        try {
-          resolve(selectBackendOcrGpuMode(requestedMode, available));
-        } catch {
-          reject(new Error(
-            `已强制使用 CUDA，但后端运行环境未检测到可用 CUDA：${detail || '无检测结果'}`,
-          ));
-          return;
-        }
-        if (!available) {
-          console.warn(
-            `[Backend] 未检测到可用 CUDA，OCR 自动切换为 CPU: ${detail || '无检测结果'}`,
-          );
-        }
-      },
-    );
-  });
 }
 
 /** 启动前验证后端来源、服务入口和正式运行设置契约。 */
@@ -282,9 +171,9 @@ export async function startBackend(): Promise<void> {
 
   const cwd = ctx.appRoot();
   const localBackendRepo = environment.backendRoot;
-  const requestedOcrGpuMode = readOcrGpuModeFromSettings();
-  const configuredCudaRoot = readCudaPathFromSettings();
-  const saveBackendScreenshots = readSaveBackendScreenshotsFromSettings();
+  const settings = readGuiSettings();
+  const wsgNccGpu = selectBackendWsgNccGpu(settings.ocr_gpu_mode);
+  const saveBackendScreenshots = settings.save_backend_screenshots === true;
   const bootstrap = withResourcePythonBootstrap(buildBackendBootstrap(
     environment,
     ctx.BACKEND_PORT,
@@ -303,7 +192,7 @@ export async function startBackend(): Promise<void> {
   }
   ctx.sendToRenderer(
     'backend-log',
-    `[GUI] CUDA 路径: ${configuredCudaRoot ?? '系统自动检测'}`,
+    '[GUI] 通用文字识别使用内置 FastOCR（PP-OCRv6-small，CPU）',
   );
   ctx.sendToRenderer(
     'backend-log',
@@ -311,35 +200,17 @@ export async function startBackend(): Promise<void> {
   );
 
   const adbDir = path.join(ctx.appRoot(), 'adb');
-  const cudaEnv = buildBackendRuntimeEnvironment(
-    environment,
-    configuredCudaRoot,
-  );
-  const envPath = cudaEnv.PATH || '';
+  const pythonEnv = buildPythonProcessEnv(environment);
+  const envPath = pythonEnv.PATH || pythonEnv.Path || '';
   const pathWithAdb = fs.existsSync(adbDir)
     ? `${adbDir}${path.delimiter}${envPath}`
     : envPath;
   const runtimeEnv = {
-    ...cudaEnv,
+    ...pythonEnv,
     PYTHONUTF8: '1',
     PYTHONIOENCODING: 'utf-8',
     PATH: pathWithAdb,
   };
-  const resolvedOcrGpuMode = await resolveBackendOcrGpuMode(
-    pythonCmd,
-    requestedOcrGpuMode,
-    cwd,
-    runtimeEnv,
-  );
-  ctx.sendToRenderer(
-    'backend-log',
-    `[GUI] OCR 加速模式: ${requestedOcrGpuMode}${
-      requestedOcrGpuMode === 'auto'
-        ? ` -> ${resolvedOcrGpuMode}`
-        : ''
-    }`,
-  );
-  const wsgNccGpu = selectBackendWsgNccGpu(requestedOcrGpuMode);
   ctx.sendToRenderer(
     'backend-log',
     `[GUI] WSG-NCC WebGPU: ${wsgNccGpu ? '尝试启用（不可用时自动回退 CPU）' : '关闭'}`,
@@ -363,7 +234,6 @@ export async function startBackend(): Promise<void> {
   const backendEnv = applyBackendRuntimeSettings(
     resourceEnv,
     {
-      ocrGpuMode: resolvedOcrGpuMode,
       wsgNccGpu,
       saveImages: saveBackendScreenshots,
     },

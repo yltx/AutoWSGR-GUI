@@ -20,12 +20,7 @@ const certFileCache = new Map<string, string | null>();
 
 // 共享接口
 
-export interface EnvCheckResult {
-  pythonCmd: string | null;
-  pythonVersion: string | null;
-  missingPackages: string[];
-  allReady: boolean;
-}
+export type { EnvCheckResult } from '../../src/types/ipc';
 
 // 路径工具
 

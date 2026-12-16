@@ -39,11 +39,10 @@ GUI 2.0 围绕这些问题建立新的页面结构、数据边界和持久化流
 
 - YAML 字段、允许值和业务含义以 AutoWSGR 后端模型为准。
 - GUI 只负责收集、展示、预校验和序列化。
-- 舰种参数使用 `autowsgr_native.VesselType` 提供的 canonical code，例如
-  `dd`、`cl`、`asdg`、`aadg`、`kp`、`cg` 和 `bg`；业务组合项另有
-  `ss_or_ssg`。
-- GUI 舰种清单由 native 契约生成，不接受旧 Wiki code `ddg`、`ddgaa`、
-  `cgaa` 和 `cbg`。
+- 舰队参数取自 AutoWSGR 的 `ShipType`，通过 `autowsgr.contracts.vessel_types` 导出。
+  23 个玩家舰种使用小写缩写，另有组合条件 `ss_or_ssg`。
+- 大巡用 `cbg`，导战用 `bbg`，防战用 `bg`。舰队、强化材料和解装筛选共用同一份生成快照。
+  百科数据库内部代码仅在资料导入时转换。
 - `fleet_presets` 保持列表结构。
 - 一份舰队 YAML 只描述一支舰队。
 - 一个舰队位置可以有主选，也可以只有结构化 `candidates`。
@@ -394,11 +393,11 @@ ships:
 
 当前资料库包含：
 
-- 894 条有效舰船记录。
-- 894 张舰船立绘。
+- 906 条有效舰船记录。
+- 906 张舰船立绘。
 - 6 张共享稀有度背景。
 - 6 张共享稀有度边框。
-- 23 张舰种图标。
+- 24 张舰种图标。
 - 0 个缺失资源。
 
 数据库字段和内部枚举使用英文，GUI 显示标签使用中文。
@@ -408,12 +407,12 @@ ships:
 `tools/ship_library/update_ship_library.py` 提供：
 
 - 从舰 R 百科 Lua 数据模块读取结构化舰船数据。
-- 以 Lua `type` 字段作为舰种语义来源，页面图标只用于定位对应资源。
-- 自动识别 Wiki legacy/native 舰种 schema；旧 code 只在导入边界转换，
-  输出结果必须通过 `autowsgr_native.VesselType` canonical 校验。
-- Wiki `CF` 在导入边界转换为后端 canonical `cav`，不进入本地舰种集合。
-- GUI 读取 schema 2/3 既有资料库时会在内存中转换旧舰种 code，
-  保留原有立绘、背景、边框和舰种图标路径，不改写用户数据库。
+- 以 Lua `type` 确定每艘船的分类，按[舰船类型表](https://www.zjsnrwiki.com/wiki/舰船类型)统一缩写，页面图标只用于定位资源。
+- 根据整批数据区分数据库代码和类型表缩写。数据库中的 `CG`、`CGAA`、`BBGAA`
+  分别映射为 `kp`、`cg`、`bg`。两套代码混用或无法区分 `CG` 时停止更新。
+- 更新器使用 AutoWSGR 校验代码，写入版本 5 的资料库。GUI 读取旧库时按版本在内存中转换，
+  例如版本 3 和 4 的 `bg` 转为 `cbg`，`aabg` 转为 `bg`。保留原资源路径，不改写用户数据库。
+  交给后端识别前需更新磁盘上的旧库，避免同一代码被解释为不同舰种。
 - 从舰娘图鉴页读取立绘、背景、边框和舰种图标地址。
 - 使用稳定舰船编号作为主键。
 - 保存数据源版本、哈希和更新时间。
@@ -721,7 +720,6 @@ snapshot preview API，用户必须显式选择目标和素材 occurrence；预�
 - 后端端口。
 - 后端启动模式。
 - 本地 AutoWSGR 仓库路径。
-- CUDA 路径。
 - 当前环境状态。
 
 #### 更新与界面
@@ -754,10 +752,9 @@ snapshot preview API，用户必须显式选择目标和素材 occurrence；预�
 
 #### OCR
 
-- 模型下载源。
-- 加速模式。
-- CUDA 路径。
-- 硬件识别开关。
+- FastOCR 使用随 AutoWSGR 提供的 PP-OCRv6-small 模型，通用文字和舰名识别均使用 CPU。
+- WSG-NCC 舰卡识别支持自动尝试 WebGPU 或仅使用 CPU。
+- 使用已保存的后端 Python 检测 WebGPU，检测结果不改写设置。
 - 舰名匹配置信度。
 - 舰名别名。
 - OCR 纠错映射。
@@ -845,7 +842,7 @@ GUI 保留未知 YAML 字段，避免保存设置时破坏后端新增但当前 
 - ADB 检测、连接和断开。
 - 窗口设置。
 - 后端模式和仓库路径。
-- OCR 与 CUDA 设置。
+- 文字识别与舰卡加速设置。
 - 自动化设置。
 - 舰船资料库状态和更新。
 - 舰队方案列出、读取、保存和删除。
