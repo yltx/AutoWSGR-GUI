@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { ConfigModel } = require('../../dist/src/model/ConfigModel.js');
 const { PlanModel } = require('../../dist/src/model/PlanModel.js');
 const { TaskQueue } = require('../../dist/src/model/scheduler/TaskQueue.js');
 const {
@@ -363,6 +364,42 @@ function runBackendFleetContract(cases) {
     ].filter(Boolean).join('\n'),
   );
   return JSON.parse(result.stdout);
+}
+
+const destroyCases = [];
+for (const [mode, aliases] of [
+  [0, ['拆解全部', 'all', '不启用', 'disable', 0, '0']],
+  [1, ['拆解舰种', 'destroy_only', '黑名单', 'include', 1, '1']],
+  [2, ['保留舰种', 'keep_only', '白名单', 'exclude', 2, '2']],
+]) {
+  for (const alias of aliases) {
+    const source = [
+      'os_type: linux',
+      'emulator: {serial: offline, path: /offline}',
+      'dock_full_mode: 1',
+      `destroy_ship_work_mode: ${JSON.stringify(alias)}`,
+      'destroy_ship_types: [航母]',
+    ].join('\n');
+    const config = new ConfigModel();
+    config.loadFromYaml(source);
+    assert.equal(config.current.destroy_ship_work_mode, mode, `解装模式 ${alias}`);
+    assert.deepEqual(config.current.destroy_ship_types, ['航母']);
+    destroyCases.push({
+      name: JSON.stringify(alias),
+      destroy_config: true,
+      source_yaml: source,
+      gui_yaml: config.toYaml(),
+    });
+  }
+}
+const destroyContracts = runBackendFleetContract(destroyCases);
+assert.equal(destroyContracts.length, destroyCases.length);
+for (const contract of destroyContracts) {
+  assert.deepEqual(
+    contract.gui_yaml,
+    contract.source_yaml,
+    `${contract.name}: GUI 保存 YAML 改变了后端解装范围`,
+  );
 }
 
 const pureBackupNames = [

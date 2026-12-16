@@ -731,10 +731,16 @@ export class ConfigModel {
 
   private destroyMode(value: unknown): number {
     const aliases: Record<string, number> = {
+      '拆解全部': 0,
+      all: 0,
       '不启用': 0,
       disable: 0,
+      '拆解舰种': 1,
+      destroy_only: 1,
       '黑名单': 1,
       include: 1,
+      '保留舰种': 2,
+      keep_only: 2,
       '白名单': 2,
       exclude: 2,
     };

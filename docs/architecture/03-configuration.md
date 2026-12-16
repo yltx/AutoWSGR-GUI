@@ -49,6 +49,11 @@ interface UserSettings {
 AutoWSGR 业务设置。自动常规出击条目使用受管计划来源、文件、舰队覆盖和每日
 上限。
 
+`ConfigModel` 读取顶层 `destroy_ship_work_mode` 时兼容后端新旧别名，保存时写回
+数字模式并保留 `destroy_ship_types`。例如，列表为 `[航母]` 时，`拆解舰种`
+（`destroy_only`，`1`）只解装航母，`保留舰种`（`keep_only`，`2`）保留航母。
+`拆解全部`（`all`，`0`）不按舰种筛选。
+
 ### `gui_settings.json`
 
 主进程管理的主要字段：
