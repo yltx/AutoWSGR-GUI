@@ -10,8 +10,8 @@ The three inputs pass through their production boundaries:
 2. GUI YAML goes through CombatPlan.from_yaml().
 3. HTTP JSON goes through NormalFightRequest and backend serializers.
 
-Only canonical FleetSlotRule data is written to stdout. Backend logs remain on
-stderr, so the Node.js caller can parse the result as one JSON document.
+Destroy settings use UserConfig.from_yaml() for both YAML inputs. Backend logs
+remain on stderr, so the Node.js caller can parse stdout as one JSON document.
 """
 
 from __future__ import annotations
@@ -77,6 +77,7 @@ def main() -> None:
     sys.path.insert(0, str(backend_root))
 
     from autowsgr.combat import CombatPlan
+    from autowsgr.infra import UserConfig
     from autowsgr.server.schemas import NormalFightRequest
     from autowsgr.server.serializers import build_combat_plan, build_fleet_selection
 
@@ -85,6 +86,17 @@ def main() -> None:
     with TemporaryDirectory(prefix='autowsgr-gui-contract-') as temp:
         temp_root = Path(temp)
         for index, case in enumerate(cases):
+            if case.get('destroy_config'):
+                result = {'name': case['name']}
+                for key in ('source_yaml', 'gui_yaml'):
+                    path = temp_root / f'{index}-{key}.yaml'
+                    path.write_text(case[key], encoding='utf-8')
+                    result[key] = UserConfig.from_yaml(path).model_dump(
+                        mode='json',
+                        include={'dock_full_mode', 'destroy_ship_work_mode', 'destroy_ship_types'},
+                    )
+                results.append(result)
+                continue
             request = NormalFightRequest.model_validate(case['request'])
             if request.plan is None:
                 raise AssertionError('contract request has no plan')
